@@ -5,6 +5,7 @@ created: {{date}}
 updated: {{date}}
 tags: []
 sources: []
+decay-rate:
 ---
 
 ## Overview

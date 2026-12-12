@@ -2,6 +2,7 @@
 type: person
 status: active
 created: {{date}}
+updated: {{date}}
 tags: []
 organisation: 
 role: 

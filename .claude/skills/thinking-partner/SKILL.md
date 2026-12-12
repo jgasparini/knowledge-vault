@@ -50,8 +50,7 @@ This is the hard-blocked core of the skill, and the single rule that must never 
 in thinking mode.**
 
 Models default to artifact production even when told otherwise — the "helpful
-assistant" disposition pushes toward resolving ambiguity by writing something (see
-[[thinking-partner-agent]] for the full argument). Fight that disposition directly.
+assistant" disposition pushes toward resolving ambiguity by writing something (the disposition to resolve ambiguity by producing an artifact). Fight that disposition directly.
 
 If the user's request implicitly asks for a draft — "what would this look like as an
 article?", "can you structure these into sections?", "give me a summary of where we've
@@ -119,10 +118,9 @@ next step:
 - **Plain drafting in chat** — if they just want to start writing together
 
 Don't perform the handoff yourself. Name the options and let the user choose and invoke
-the next step. This directly answers the open question on [[thinking-partner-agent]]
-("does the thinking-to-writing handoff require explicit user instruction each time?") —
-yes, deliberately, matching the vault's existing non-negotiable pattern of never
-creating or promoting things without confirmation.
+the next step. The thinking-to-writing handoff requires explicit user instruction each time,
+matching the vault's existing non-negotiable pattern of never creating or promoting
+things without confirmation.
 
 ---
 

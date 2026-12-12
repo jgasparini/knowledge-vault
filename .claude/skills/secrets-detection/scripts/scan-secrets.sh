@@ -71,8 +71,42 @@ redact_file() {
   return 0
 }
 
+is_binary_file() {
+  LC_ALL=C grep -qI . "$1" && return 1
+  # grep -I treats a file with no text match as binary or empty. Confirm NULs
+  # or non-text bytes so empty text files stay text.
+  nul_count=$(LC_ALL=C tr -cd '\000' < "$1" | wc -c | tr -d ' ')
+  if [ "$nul_count" -gt 0 ]; then
+    return 0
+  fi
+  if ! LC_ALL=C grep -q . "$1" 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
+scan_target_for() {
+  local file="$1"
+  if is_binary_file "$file"; then
+    local extracted
+    extracted=$(mktemp)
+    # Pull printable runs so credentials stored as text inside PDF, Office,
+    # and image files are scanned instead of skipped.
+    LC_ALL=C tr -c '[:print:]\n\t' '\n' < "$file" > "$extracted"
+    printf '%s' "$extracted"
+  else
+    printf '%s' ""
+  fi
+}
+
 FINDINGS_COUNT=0
 for file in "${FILES[@]}"; do
+  scan_file="$file"
+  extracted=""
+  if is_binary_file "$file"; then
+    extracted=$(scan_target_for "$file")
+    scan_file="$extracted"
+  fi
   for i in "${!PATTERN_NAMES[@]}"; do
     name="${PATTERN_NAMES[$i]}"
     regex="${PATTERN_REGEXES[$i]}"
@@ -80,13 +114,19 @@ for file in "${FILES[@]}"; do
       [ -z "$line_no" ] && continue
       echo "FINDING $name $file:$line_no"
       FINDINGS_COUNT=$((FINDINGS_COUNT + 1))
-    done < <(grep -nIE -- "$regex" "$file" 2>/dev/null | cut -d: -f1)
+    done < <(grep -nE -- "$regex" "$scan_file" 2>/dev/null | cut -d: -f1)
   done
+  [ -n "$extracted" ] && rm -f "$extracted"
 done
 
 REDACT_ERROR=0
 if [ "$REDACT" -eq 1 ] && [ "$FINDINGS_COUNT" -gt 0 ]; then
   for file in "${FILES[@]}"; do
+    if is_binary_file "$file"; then
+      echo "scan-secrets: refusing to rewrite binary file in place: $file" >&2
+      REDACT_ERROR=1
+      continue
+    fi
     redact_file "$file" || REDACT_ERROR=1
   done
 fi

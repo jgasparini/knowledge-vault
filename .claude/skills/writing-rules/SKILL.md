@@ -12,7 +12,7 @@ description: >
 
 # Writing Rules
 
-How Claude should write — based on Wikipedia's documented signs of AI writing, supplemented by established anti-AI style guidance. These rules apply to everything: emails, documents, responses in chat, summaries, and any other written output.
+How Claude should write wiki prose — based on Wikipedia's documented signs of AI writing, supplemented by established anti-AI style guidance. These rules apply to wiki article bodies, summaries, and query outputs. They do not apply to emails, chat replies, frontmatter, navigation files, or verbatim quotes.
 
 The goal is writing that sounds like a capable, thoughtful person wrote it — not a machine trying to sound like one.
 

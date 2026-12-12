@@ -41,7 +41,7 @@ Read only the index that matches the detected scope:
 | Scope | Index to read |
 |-------|--------------|
 | Project | `wiki/projects/[name]/INDEX.md` |
-| Area | The area's main page at `wiki/areas/[name].md` or `wiki/areas/[name]/_overview.md` if one exists |
+| Area | `wiki/areas/[name]/INDEX.md`, then the area page at `wiki/areas/[name]/[name].md` |
 | Resource (concept/entity/topic) | Relevant section of `wiki/INDEX.md` |
 | Cross-cutting | Full `wiki/INDEX.md` |
 
@@ -102,7 +102,10 @@ Two closing actions, both required:
 its own pages. File each as a new item in the relevant `QUESTIONS.md`:
 
 - Project-scoped query → `wiki/projects/[name]/QUESTIONS.md`
-- Area-scoped query → root `wiki/QUESTIONS.md`
+- Area-scoped query → `wiki/areas/[name]/QUESTIONS.md`
+
+Write each new question with `*raised YYYY-MM-DD*` set to today's date. Preserve that
+marker if a later step closes the item.
 - Resource or cross-cutting → root `wiki/QUESTIONS.md`
 
 If there are no gaps, note that explicitly in the output file.

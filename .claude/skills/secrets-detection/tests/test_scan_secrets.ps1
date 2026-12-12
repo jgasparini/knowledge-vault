@@ -55,8 +55,27 @@ Assert-Equal "0" "$cleanExit" `
 $dirOutput = (& $Script $Fixtures | Out-String)
 $dirExit = $LASTEXITCODE
 
-Assert-LinePresent "SUMMARY 14" $dirOutput `
-    "scan-secrets: scanning the fixtures directory finds all 14 matches"
+Assert-LinePresent "SUMMARY 15" $dirOutput `
+    "scan-secrets: scanning the fixtures directory finds all 15 matches, including the PDF"
+
+$pdfFixture = Join-Path $Fixtures "pdf-with-secret.pdf"
+$pdfOutput = (& $Script $pdfFixture | Out-String)
+Assert-LinePresent "FINDING aws-access-key-id ${pdfFixture}:" $pdfOutput `
+    "scan-secrets: a credential stored as text inside a PDF is detected"
+
+$pdfTmp = Join-Path $env:TEMP ([System.Guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $pdfTmp -Force | Out-Null
+$pdfTarget = Join-Path $pdfTmp "pdf-with-secret.pdf"
+Copy-Item $pdfFixture $pdfTarget
+$pdfBefore = (Get-FileHash -LiteralPath $pdfTarget -Algorithm SHA256).Hash
+& $Script -Redact $pdfTarget | Out-Null
+$pdfRedactExit = $LASTEXITCODE
+$pdfAfter = (Get-FileHash -LiteralPath $pdfTarget -Algorithm SHA256).Hash
+Assert-Equal "1" "$pdfRedactExit" `
+    "scan-secrets -Redact: rewriting a binary file is refused"
+Assert-Equal $pdfBefore $pdfAfter `
+    "scan-secrets -Redact: a binary file is left unchanged"
+Remove-Item -Recurse -Force $pdfTmp
 
 Assert-Equal "1" "$dirExit" `
     "scan-secrets: scanning a directory with findings exits 1"

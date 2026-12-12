@@ -5,6 +5,7 @@ created: {{date}}
 updated: {{date}}
 tags: []
 sources: []
+resource:
 ---
 
 ## What it is

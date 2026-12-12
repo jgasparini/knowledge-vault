@@ -24,6 +24,20 @@ Also read `wiki/INDEX.md` to understand which projects already exist. If the use
 named a project that already exists, confirm before proceeding — they may mean to
 add to it, not create a duplicate.
 
+If any of `wiki/INDEX.md`, `wiki/QUESTIONS.md`, `CHANGELOG.md`, or `meta/health.md`
+is missing, create it first. Starter `meta/health.md` contents:
+
+```
+ingest-count: 0
+last-lint: never
+consolidation-count: 0
+last-consolidation: never
+```
+
+Also create `wiki/resources/concepts/`, `wiki/resources/entities/`, and
+`wiki/resources/topics/` when they are missing. New questions written during setup
+use `*raised YYYY-MM-DD*`.
+
 ---
 
 ## The setup workflow

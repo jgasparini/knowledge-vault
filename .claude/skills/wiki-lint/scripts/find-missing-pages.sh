@@ -8,18 +8,24 @@
 #
 # output (one line per missing page with 2+ references):
 #   MISSING <ref_count> [[link-name]]
+# singly referenced missing pages are reported without changing the summary:
+#   MISSING_ONCE <ref_count> [[link-name]]
 # Final line:
 #   SUMMARY links_checked missing_count
 
 WIKI="${1:?Usage: $0 /path/to/vault/wiki}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=.claude/skills/wiki-lint/scripts/lib.sh
+source "$SCRIPT_DIR/lib.sh"
 
 # Wikilinks to always ignore (navigation files, template placeholders)
 IGNORE_PATTERN="^(INDEX|QUESTIONS|CHANGELOG|page-name|concept-name|entity-name|source-name|topic-name|link|page|concept|entity)$"
 
 tmplinks=$(mktemp)
 tmpout=$(mktemp)
+tmponce=$(mktemp)
 
-# Extract all [[wikilinks]] from all wiki .md files, strip aliases, count occurrences
 grep -roh --include="*.md" -E "\[\[[^]]+\]\]" "$WIKI" 2>/dev/null \
   | sed 's/^[^[]*\[\[//; s/\]\]$//' \
   | sed 's/|.*//' \
@@ -27,36 +33,32 @@ grep -roh --include="*.md" -E "\[\[[^]]+\]\]" "$WIKI" 2>/dev/null \
   | sort | uniq -c | sort -rn > "$tmplinks"
 
 total=$(wc -l < "$tmplinks" | tr -d ' ')
+catalog=$(build_page_catalog "$WIKI")
 
 while read -r count rawlink; do
-  linkname=$(basename "$rawlink")
+  [ -n "$rawlink" ] || continue
+  linkname="${rawlink##*/}"
+  linkname="${linkname%%#*}"
 
-  # Skip ignored patterns
   if echo "$linkname" | grep -qE "$IGNORE_PATTERN"; then
     continue
   fi
 
-  # Only flag if referenced 2 or more times
-  if [ "$count" -lt 2 ]; then
+  found=$(resolve_wikilink "$catalog" "$rawlink")
+  if [ -n "$found" ]; then
     continue
   fi
 
-  # Check if a file exists anywhere in wiki/ matching this page name
-  found=$(find "$WIKI" -name "${linkname}.md" 2>/dev/null | head -1)
-
-  # Also try full path match for links like [[projects/name/_overview]]
-  if [ -z "$found" ] && echo "$rawlink" | grep -q "/"; then
-    found=$(find "$WIKI" -path "*/${rawlink}.md" 2>/dev/null | head -1)
-  fi
-
-  if [ -z "$found" ]; then
+  if [ "$count" -ge 2 ]; then
     echo "MISSING $count [[$rawlink]]" >> "$tmpout"
+  elif [ "$count" -eq 1 ]; then
+    echo "MISSING_ONCE $count [[$rawlink]]" >> "$tmponce"
   fi
-
 done < "$tmplinks"
 
 cat "$tmpout"
+cat "$tmponce"
 missing_count=$(wc -l < "$tmpout" | tr -d ' ')
-rm -f "$tmplinks" "$tmpout"
+rm -f "$tmplinks" "$tmpout" "$tmponce"
 
 echo "SUMMARY $total $missing_count"

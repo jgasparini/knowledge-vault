@@ -26,7 +26,7 @@ Read these files before forming any view:
 - `wiki/areas/` — ongoing responsibilities
 
 **Memory (if available):**
-- `~/.claude/projects/.../memory/MEMORY.md` and linked files — role, preferences, context
+- the current project's `memory/MEMORY.md` and linked files, when that directory exists — role, preferences, context. Skip this source when the memory directory is absent.
 
 Do not skip the QUESTIONS.md files. Open questions are the most direct signal of where the board is weak.
 

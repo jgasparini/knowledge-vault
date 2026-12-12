@@ -52,6 +52,20 @@ ps_values() {
   grep -E '^\$'"${1}"' = @\(' "$PS1" | head -1 | sed -E 's/^\$'"${1}"' = @\(//; s/\)$//' | normalize
 }
 
+template_values() {
+  local field="$1"
+  local file="$2"
+  [ -f "$file" ] || return 1
+  local line
+  line=$(grep -E "^${field}:" "$file" | head -1) || return 1
+  [ -n "$line" ] || return 1
+  case "$line" in
+    *"|"*) ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$line" | sed -E "s/^${field}:[[:space:]]*//" | normalize
+}
+
 checked=0
 drift=0
 
@@ -63,8 +77,26 @@ for i in "${!FIELDS[@]}"; do
   sh_val=$(sh_values "${SH_VARS[$i]}")
   ps_val=$(ps_values "${PS_VARS[$i]}")
 
-  if [ "$meta_val" != "$sh_val" ] || [ "$meta_val" != "$ps_val" ]; then
-    echo "DRIFT $field meta=\"$meta_val\" sh=\"$sh_val\" ps1=\"$ps_val\""
+  template_val=""
+  template_drift=0
+  if [ -d "$VAULT/templates" ]; then
+    case "$field" in
+      source-type|reliability) template_file="$VAULT/templates/source.md" ;;
+      entity-kind) template_file="$VAULT/templates/entity.md" ;;
+      relationship) template_file="$VAULT/templates/person.md" ;;
+      decay-rate) template_file="$VAULT/templates/topic.md" ;;
+    esac
+    if template_val=$(template_values "$field" "$template_file"); then
+      if [ "$template_val" != "$meta_val" ]; then
+        template_drift=1
+      fi
+    else
+      template_val=""
+    fi
+  fi
+
+  if [ "$meta_val" != "$sh_val" ] || [ "$meta_val" != "$ps_val" ] || [ "$template_drift" -eq 1 ]; then
+    echo "DRIFT $field meta=\"$meta_val\" sh=\"$sh_val\" ps1=\"$ps_val\" template=\"$template_val\""
     drift=$((drift + 1))
   fi
 done

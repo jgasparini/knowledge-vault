@@ -30,11 +30,11 @@ If ambiguous, show the six options and ask.
 
 **Goal:** Surface stale, conflicting, or duplicate content in the wiki.
 
-1. Run the wiki-lint scripts from `CLAUDE.md` for a baseline health snapshot.
-2. **Stale:** find pages with `updated` > 180 days ago and status `active`.
-3. **Duplicates:** find concept or entity pages with similar titles or overlapping summaries.
+1. Run the wiki-lint scripts listed in `.claude/skills/wiki-lint/SKILL.md` for a baseline health snapshot.
+2. **Stale:** use the wiki-lint Check 3 thresholds: topic `decay-rate` maps `fast` to 45 days, `slow` to 90 days, and `stable` to 180 days; otherwise use 30 days. Include a page only when it is `status: active` and its `updated` date is older than that threshold.
+3. **Duplicates:** use the near-duplicate candidates from wiki-lint Check 10, and leave merge decisions to wiki-consolidate.
 4. **Contradictions:** find the same claim stated differently on two pages — flag both, quote both, do not resolve silently.
-5. Write a report to `outputs/audit-YYYY-MM-DD.md` with three sections:
+5. Write a report to `outputs/audit-YYYY-MM-DD.md` with `type: query` frontmatter and three sections:
    - **Stale pages** — title, last-updated, recommended action (update / archive)
    - **Duplicates** — page pair, suggested merge target
    - **Contradictions** — both pages cited with the conflicting claims quoted
@@ -71,7 +71,9 @@ If ambiguous, show the six options and ask.
 4. Show the draft. Write it only after the user confirms.
 5. Update `MEMORY.md` index.
 
-Memory directory: `/Users/jgasparini/.claude/projects/-Users-jgasparini-Library-Mobile-Documents-iCloud-md-obsidian-Documents-knowledge-vault/memory/`
+Memory directory: resolve it from the current project. Prefer a `memory/` directory
+beside the current Claude project data, or a path the user has configured. If no
+memory directory exists, skip the memory write and say so.
 
 ---
 
@@ -81,7 +83,10 @@ Memory directory: `/Users/jgasparini/.claude/projects/-Users-jgasparini-Library-
 
 1. List recent project conversations:
    ```bash
-   ls -lt ~/.claude/projects/*knowledge-vault*/conversations/ 2>/dev/null | head -20
+   ls -lt ~/.claude/projects/*/conversations/ 2>/dev/null | head -20
+   ```
+   If that directory layout is absent, look for conversation logs under the current
+   project's Claude data directory. If none are found, report that and stop.
    ```
 2. Read the 3–5 most recent conversations (by mtime).
 3. Extract per session:
@@ -98,7 +103,8 @@ Memory directory: `/Users/jgasparini/.claude/projects/-Users-jgasparini-Library-
 
 **Goal:** Fill in missing foundational content — identity, style, voice, brand.
 
-1. Read all existing `user`-type memories from the memory directory.
+1. Read all existing `user`-type memories from the memory directory resolved the same
+   way as Experience mode. If that directory is absent, skip memory reads and writes.
 2. Check for gaps across:
    - **Identity** — role, background, expertise areas
    - **Communication style** — tone, formality, writing preferences
@@ -112,7 +118,7 @@ Memory directory: `/Users/jgasparini/.claude/projects/-Users-jgasparini-Library-
 
 ## Mode 6: Regression Check
 
-**Goal:** Catch unintended behavior drift in `wiki-ingest` after a `SKILL.md` edit, by re-running a known fixture source through the skill in an isolated sandbox and diffing the result against the last-approved output.
+**Goal:** Catch unintended behavior drift in `wiki-ingest` after a `SKILL.md` edit, by re-running a known fixture source through the skill in an isolated sandbox and diffing the result against the last-approved output. This is a supervised skill run. It is not part of CI. Date fields stay excluded from the comparison.
 
 1. **Resolve the fixture** — default to `article-basic` if the user doesn't name one. If `.claude/skills/wiki-ingest/tests/regression/fixtures/<fixture>/` doesn't exist, list the available fixtures under that directory and stop.
 2. **Build the sandbox** — create an isolated copy of only what `wiki-ingest` reads:
@@ -120,10 +126,10 @@ Memory directory: `/Users/jgasparini/.claude/projects/-Users-jgasparini-Library-
    SANDBOX=$(mktemp -d)
    mkdir -p "$SANDBOX/meta" "$SANDBOX/wiki/projects" "$SANDBOX/inbox"
    cp meta/CLAUDE.md "$SANDBOX/meta/CLAUDE.md"
-   cp meta/health.md "$SANDBOX/meta/health.md"
-   cp CHANGELOG.md "$SANDBOX/CHANGELOG.md"
-   cp wiki/INDEX.md "$SANDBOX/wiki/INDEX.md"
-   cp wiki/QUESTIONS.md "$SANDBOX/wiki/QUESTIONS.md"
+   if [ -f meta/health.md ]; then cp meta/health.md "$SANDBOX/meta/health.md"; else printf 'ingest-count: 0\nlast-lint: never\nconsolidation-count: 0\nlast-consolidation: never\n' > "$SANDBOX/meta/health.md"; fi
+   if [ -f CHANGELOG.md ]; then cp CHANGELOG.md "$SANDBOX/CHANGELOG.md"; else printf '# Changelog\n\nNewest entries first.\n' > "$SANDBOX/CHANGELOG.md"; fi
+   if [ -f wiki/INDEX.md ]; then cp wiki/INDEX.md "$SANDBOX/wiki/INDEX.md"; else printf '# Index\n' > "$SANDBOX/wiki/INDEX.md"; fi
+   if [ -f wiki/QUESTIONS.md ]; then cp wiki/QUESTIONS.md "$SANDBOX/wiki/QUESTIONS.md"; else printf '# Questions\n\n## Open\n\n## Closed\n\n## Archive\n' > "$SANDBOX/wiki/QUESTIONS.md"; fi
    cp -r ".claude/skills/wiki-ingest/tests/regression/fixtures/<fixture>/scratch-project" "$SANDBOX/wiki/projects/regression-fixture"
    cp ".claude/skills/wiki-ingest/tests/regression/fixtures/<fixture>/source.md" "$SANDBOX/inbox/source.md"
    echo "$SANDBOX"

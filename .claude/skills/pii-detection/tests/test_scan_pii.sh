@@ -51,8 +51,24 @@ assert_equal "0" "$clean_exit" \
 dir_output=$(bash "$SCRIPT" "$FIXTURES")
 dir_exit=$?
 
-assert_line_present "SUMMARY 8" "$dir_output" \
-  "scan-pii: scanning the fixtures directory finds all 8 matches"
+assert_line_present "SUMMARY 9" "$dir_output" \
+  "scan-pii: scanning the fixtures directory finds all 9 matches, including the PDF"
+
+pdf_output=$(bash "$SCRIPT" "$FIXTURES/pdf-with-pii.pdf")
+assert_line_present "FINDING us-ssn $FIXTURES/pdf-with-pii.pdf:" "$pdf_output" \
+  "scan-pii: personal data stored as text inside a PDF is detected"
+
+pdf_tmpdir=$(mktemp -d)
+cp "$FIXTURES/pdf-with-pii.pdf" "$pdf_tmpdir/pdf-with-pii.pdf"
+pdf_before=$(cksum "$pdf_tmpdir/pdf-with-pii.pdf")
+bash "$SCRIPT" --redact "$pdf_tmpdir/pdf-with-pii.pdf" > /dev/null
+pdf_redact_exit=$?
+pdf_after=$(cksum "$pdf_tmpdir/pdf-with-pii.pdf")
+assert_equal "1" "$pdf_redact_exit" \
+  "scan-pii --redact: rewriting a binary file is refused"
+assert_equal "$pdf_before" "$pdf_after" \
+  "scan-pii --redact: a binary file is left unchanged"
+rm -rf "$pdf_tmpdir"
 
 assert_equal "1" "$dir_exit" \
   "scan-pii: scanning a directory with findings exits 1"

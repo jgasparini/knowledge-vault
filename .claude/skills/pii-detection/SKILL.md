@@ -43,7 +43,7 @@ they are.
    ```
 
    `<path>` may be a single file or a directory. Directories are scanned
-   recursively, excluding `.git/`, `node_modules/`, and binary files.
+   recursively, excluding `.git/` and `node_modules/`. Binary files, including PDFs, are scanned by extracting printable text.
 
 2. Read the output:
    - Each match is reported as `FINDING <pattern-name> <file>:<line>`. The
@@ -105,5 +105,5 @@ found and decides what happens next.
   dates of birth are out of scope — this vault expects that kind of data in
   `wiki/areas/people/` and elsewhere. A source containing a job candidate's home
   address, for example, will not be flagged by this skill.
-- **Text content only.** Binary files (images, PDFs, etc.) are skipped, whether
-  scanning a single file or a directory.
+- **Printable text.** Binary files are inspected by extracting printable text, whether
+  scanning a single file or a directory. Binary files are not rewritten during redaction.

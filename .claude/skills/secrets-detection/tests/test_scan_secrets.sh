@@ -56,8 +56,24 @@ assert_equal "0" "$clean_exit" \
 dir_output=$(bash "$SCRIPT" "$FIXTURES")
 dir_exit=$?
 
-assert_line_present "SUMMARY 14" "$dir_output" \
-  "scan-secrets: scanning the fixtures directory finds all 14 matches"
+assert_line_present "SUMMARY 15" "$dir_output" \
+  "scan-secrets: scanning the fixtures directory finds all 15 matches, including the PDF"
+
+pdf_output=$(bash "$SCRIPT" "$FIXTURES/pdf-with-secret.pdf")
+assert_line_present "FINDING aws-access-key-id $FIXTURES/pdf-with-secret.pdf:" "$pdf_output" \
+  "scan-secrets: a credential stored as text inside a PDF is detected"
+
+pdf_tmpdir=$(mktemp -d)
+cp "$FIXTURES/pdf-with-secret.pdf" "$pdf_tmpdir/pdf-with-secret.pdf"
+pdf_before=$(cksum "$pdf_tmpdir/pdf-with-secret.pdf")
+bash "$SCRIPT" --redact "$pdf_tmpdir/pdf-with-secret.pdf" > /dev/null
+pdf_redact_exit=$?
+pdf_after=$(cksum "$pdf_tmpdir/pdf-with-secret.pdf")
+assert_equal "1" "$pdf_redact_exit" \
+  "scan-secrets --redact: rewriting a binary file is refused"
+assert_equal "$pdf_before" "$pdf_after" \
+  "scan-secrets --redact: a binary file is left unchanged"
+rm -rf "$pdf_tmpdir"
 
 assert_equal "1" "$dir_exit" \
   "scan-secrets: scanning a directory with findings exits 1"

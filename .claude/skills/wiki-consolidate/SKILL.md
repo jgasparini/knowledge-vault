@@ -69,9 +69,10 @@ Three types of proposal:
 **active → evergreen:** pages with `status: active` that have not needed updating in
 60 or more days and reference 4 or more sources. These are mature and stable.
 
-**Archive candidates:** pages with `status: active` or `status: stub` that have no
-source references and have not been updated in 90 or more days. Flag — do not archive
-without explicit instruction.
+**Archive candidates:** pages with `status: active` or `status: stub` that have not
+been updated in 90 or more days and are unreferenced. A page is referenced when
+another markdown file links to it, or when CHANGELOG.md mentions its basename.
+Flag — do not archive without explicit instruction.
 
 These thresholds are defaults. If `meta/CLAUDE.md` defines lifecycle thresholds explicitly, use those instead.
 

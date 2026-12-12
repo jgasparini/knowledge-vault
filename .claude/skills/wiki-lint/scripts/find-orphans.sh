@@ -19,21 +19,34 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=.claude/skills/wiki-lint/scripts/lib.sh
 source "$SCRIPT_DIR/lib.sh"
 
-# Files that are never content pages
 NAV_PATTERN="/(INDEX|QUESTIONS|CHANGELOG)\.md$"
 
 tmpout=$(mktemp)
 total=0
+catalog=$(build_page_catalog "$WIKI")
 
 while IFS= read -r page; do
   total=$((total + 1))
-  pagename=$(basename "$page" .md)
+  target="${page#"$WIKI/"}"
+  target="${target%.md}"
 
-  # Count distinct OTHER files that contain [[pagename]] (with optional path prefix or alias)
-  inbound=$(grep -rl --include="*.md" \
-    -E "\[\[([^]|]*\/)?${pagename}(\|[^]]+)?\]\]" \
-    "$WIKI" 2>/dev/null \
-    | grep -vc "^${page}$")
+  inbound=0
+  while IFS= read -r other; do
+    [ "$other" = "$page" ] && continue
+    case "$(page_type "$other")" in
+      output|query|thinking-log) continue ;;
+    esac
+    hit=0
+    while IFS= read -r link; do
+      [ -n "$link" ] || continue
+      resolved=$(resolve_wikilink "$catalog" "$link")
+      if [ "$resolved" = "$target" ]; then
+        hit=1
+        break
+      fi
+    done < <(file_wikilinks "$other")
+    [ "$hit" -eq 1 ] && inbound=$((inbound + 1))
+  done < <(find "$WIKI" -name "*.md")
 
   if [ "$inbound" -lt 2 ]; then
     relpath="${page#"$WIKI/"}"

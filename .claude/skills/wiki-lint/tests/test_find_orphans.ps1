@@ -138,3 +138,32 @@ Assert-LinePresent "SUMMARY 6 5" $output `
   "find-orphans: summary counts 6 content pages checked, 5 orphans (raw sources and outputs/ excluded) (#38, R3)"
 
 Remove-Item -Recurse -Force $base
+
+$base = Join-Path $env:TEMP ([System.Guid]::NewGuid().ToString())
+$wiki = Join-Path $base "audit vault\wiki"
+New-Item -ItemType Directory -Path $wiki -Force | Out-Null
+
+Set-Content -Path (Join-Path $wiki "linked.md") -Encoding UTF8 -Value @'
+---
+type: concept
+---
+# Linked
+'@
+
+Set-Content -Path (Join-Path $wiki "notes.md") -Encoding UTF8 -Value @'
+---
+type: thinking-log
+---
+# Notes
+[[linked]]
+'@
+
+$output = (& $Script $wiki | Out-String)
+Assert-LineAbsent "notes.md" $output `
+  "find-orphans: a type: thinking-log page is excluded from the content-page count"
+Assert-LinePresent "ORPHAN 0 linked.md" $output `
+  "find-orphans: a thinking-log link does not count as an inbound link to a content page"
+Assert-LinePresent "SUMMARY 1 1" $output `
+  "find-orphans: thinking-log pages are omitted from the checked count"
+
+Remove-Item -Recurse -Force $base

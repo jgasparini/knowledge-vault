@@ -38,9 +38,10 @@ flag it explicitly before filing — don't create structural changes
 silently. The human decides; you propose.
 
 **Embrace contradictions.** When a source conflicts with an existing
-wiki page, do not flag it for resolution. Cross-reference the tension
-in both pages and let opposing well-sourced positions coexist. A
-knowledge base earns its trust by holding complexity, not flattening it.
+wiki page, cross-reference the tension in both directions, on both
+pages, and let opposing well-sourced positions coexist. Do not resolve
+the conflict silently. A knowledge base earns its trust by holding
+complexity, not flattening it.
 
 ### Inbox
 
@@ -53,8 +54,23 @@ to project `sources/` → CHANGELOG.md updated.
 
 ### Hard rules
 
-- Always update the **project INDEX.md**, **project QUESTIONS.md**,
-  **root INDEX.md**, and **CHANGELOG.md** after any ingest.
+- Always update five files after any ingest: the **project or area INDEX.md**,
+  the **project or area QUESTIONS.md**, **root INDEX.md**, **CHANGELOG.md**,
+  and **meta/health.md**.
+- `meta/health.md` records lint and consolidation cadence:
+
+  ```
+  ingest-count: 0
+  last-lint: never
+  consolidation-count: 0
+  last-consolidation: never
+  ```
+
+  Counts must be integers. `last-lint` and `last-consolidation` must be
+  non-empty; `never` is the starter value, and later writes use `YYYY-MM-DD`.
+- Frontmatter scripts keep hardcoded mirrors of the schema enums. The
+  `check-enum-drift.sh` check guards those mirrors, and the templates when
+  they exist, against this file.
 - Always move the raw source file from `inbox/` to
   `wiki/projects/[name]/sources/` (or `wiki/areas/[name]/sources/`
   for area sources) after ingestion. Update the Raw source reference
@@ -90,9 +106,14 @@ vault/
         INDEX.md      ← scoped catalog: sources + concepts/entities from this project
         QUESTIONS.md  ← project-specific open threads and gaps
         sources/      ← raw source files + processed summary pages for this project
+        outputs/      ← query results scoped to this project
     areas/            ← ongoing responsibilities with no end date
       [name]/
-        sources/
+        [name].md     ← area page: scope, current focus, key resources
+        INDEX.md      ← scoped catalog for this area
+        QUESTIONS.md  ← area-specific open threads and gaps
+        sources/      ← raw source files + processed summary pages for this area
+        outputs/      ← query results scoped to this area
       people/         ← one page per person worth maintaining
     resources/        ← reference material, retrievable on demand
       concepts/       ← ideas and mental models
@@ -165,7 +186,10 @@ Promoted to wiki pages only when Claude proposes and the human confirms.
 
 ### Cross-referencing
 
-Use Obsidian wikilinks: `[[concept-name]]` or `[[entity-name]]`.
+Use Obsidian wikilinks: `[[concept-name]]` or `[[entity-name]]`. Link a project
+overview with its folder, for example `[[projects/demo/_overview]]`, because
+every overview shares the filename `_overview.md`. A bare link resolves only
+when that basename is unique.
 Every new wiki page must have at least two inbound links from
 existing pages before an ingest is considered complete.
 Orphan pages are flagged during lint passes.
@@ -195,7 +219,8 @@ page types.
 ---
 
 ### 3.1 Source summary
-**Location:** `wiki/projects/[name]/sources/`
+**Location:** `wiki/projects/[name]/sources/` for a project source, or
+`wiki/areas/[name]/sources/` for an area source.
 **Created by:** Claude during ingest. One page per ingested source.
 
 ```yaml
@@ -203,13 +228,18 @@ page types.
 type: source
 status: processed
 created: YYYY-MM-DD
+updated: YYYY-MM-DD
 tags: []
 source-type: article|paper|report|book-chapter|meeting|email|letter|video|dataset
 reliability: primary|practitioner|secondary|speculative
 origin: URL or filename in inbox/
 project:
+area:
 ---
 ```
+
+A project source sets `project:`. An area source sets `area:` and omits `project:`.
+One of the two is required.
 
 **Reliability values:**
 - `primary` — original research, primary data, official documentation, direct first-person accounts (e.g. DORA survey data, NCSC advisories, clinic letters, a company's own engineering blog)
@@ -257,7 +287,7 @@ List of wiki pages touched during this ingest.
 ```yaml
 ---
 type: concept
-status: stub|active|evergreen
+status: stub|active|evergreen|archived
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 tags: []
@@ -298,7 +328,7 @@ Things not yet resolved or well-understood.
 ---
 type: entity
 entity-kind: person|company|tool|model|paper|research-group|standard|publication|regulation
-status: stub|active|evergreen
+status: stub|active|evergreen|archived
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 tags: []
@@ -355,7 +385,7 @@ fewer than 3 sources, 30+ days old) that retroactively flags this.
 ```yaml
 ---
 type: topic
-status: stub|active|evergreen
+status: stub|active|evergreen|archived
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 tags: []
@@ -438,7 +468,7 @@ Completed actions and closed threads — moved here, not deleted.
 ---
 
 ### 3.6 Area
-**Location:** `wiki/areas/`
+**Location:** `wiki/areas/[name]/[name].md`
 **Created by:** Claude when an area of responsibility is confirmed.
 
 ```yaml
@@ -480,6 +510,7 @@ Links to areas/people/ pages relevant to this area.
 type: person
 status: active|archived
 created: YYYY-MM-DD
+updated: YYYY-MM-DD
 tags: []
 organisation:
 role:
@@ -512,15 +543,18 @@ Related projects, areas, other people.
 
 | Value | Meaning |
 |-------|---------|
-| `stub` | Page exists but has minimal content — needs more sources |
-| `active` | Regularly updated as new sources arrive |
-| `evergreen` | Mature, well-sourced, reviewed — high-value page |
-| `archived` | No longer maintained — keep but do not update |
+| `stub` | Page exists but has minimal content — needs more sources. Used by concept, entity, topic, and source pages |
+| `active` | Regularly updated as new sources arrive. Used by concept, entity, topic, project, area, and person pages |
+| `evergreen` | Mature, well-sourced, reviewed — high-value page. Used by concept, entity, and topic pages |
+| `archived` | No longer maintained — keep but do not update. Valid on concept, entity, topic, project, area, and person pages |
+| `processed` | Source summary has been written. Used by source pages |
+| `on-hold` | Project is paused. Used by project pages |
+| `complete` | Project has reached its goal. Used by project pages |
 
 ### Tagging rules
 
 - Lowercase, hyphens: `#my-topic` not `#MyTopic`
-- 3–6 tags per page
+- 3–6 tags per page, or none. A count of 1–2, or more than 6, is a schema violation
 - Reuse established tags — do not create near-duplicates
 - Do not tag by folder location — location handles that
 

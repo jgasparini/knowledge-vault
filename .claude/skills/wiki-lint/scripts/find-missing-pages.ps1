@@ -9,6 +9,8 @@
 #
 # output (one line per missing page with 2+ references):
 #   MISSING <ref_count> [[link-name]]
+# singly referenced missing pages are reported without changing the summary:
+#   MISSING_ONCE <ref_count> [[link-name]]
 # Final line:
 #   SUMMARY links_checked missing_count
 
@@ -17,12 +19,13 @@ param(
     [string]$Wiki
 )
 
+. (Join-Path $PSScriptRoot "lib.ps1")
+
 $Wiki = (Get-Item $Wiki).FullName.TrimEnd('\', '/')
 
 $ignorePattern = [regex]"^(INDEX|QUESTIONS|CHANGELOG|page-name|concept-name|entity-name|source-name|topic-name|link|page|concept|entity)$"
 $linkRegex     = [regex]"\[\[([^\]]+)\]\]"
 
-# Count wikilink occurrences across all .md files
 $linkCounts = @{}
 
 $allFiles = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue
@@ -43,34 +46,30 @@ foreach ($f in $allFiles) {
 $total        = $linkCounts.Count
 $missingCount = 0
 $results      = [System.Collections.Generic.List[string]]::new()
+$once         = [System.Collections.Generic.List[string]]::new()
+$catalog      = Get-PageCatalog -Wiki $Wiki
 
 foreach ($kvp in ($linkCounts.GetEnumerator() | Sort-Object Value -Descending)) {
     $rawlink = $kvp.Key
     $count   = $kvp.Value
 
-    if ($count -lt 2) { continue }
-
     $linkname = $rawlink -replace '^.*[/\\]', ''
+    $linkname = ($linkname -split '#')[0]
     if (-not $linkname) { $linkname = $rawlink }
 
     if ($ignorePattern.IsMatch($linkname)) { continue }
 
-    $found = Get-ChildItem -Path $Wiki -Recurse -Filter "${linkname}.md" -ErrorAction SilentlyContinue |
-        Select-Object -First 1
+    $found = Resolve-WikiLink -Catalog $catalog -RawLink $rawlink
+    if ($found) { continue }
 
-    # Also try full path match for links like [[projects/name/_overview]]
-    if (-not $found -and ($rawlink -match '[/\\]')) {
-        $rawlinkFixed = $rawlink -replace '/', '\'
-        $found = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -like "*\${rawlinkFixed}.md" } |
-            Select-Object -First 1
-    }
-
-    if (-not $found) {
+    if ($count -ge 2) {
         $results.Add("MISSING $count [[$rawlink]]")
         $missingCount++
+    } elseif ($count -eq 1) {
+        $once.Add("MISSING_ONCE $count [[$rawlink]]")
     }
 }
 
 $results | ForEach-Object { Write-Output $_ }
+$once | ForEach-Object { Write-Output $_ }
 Write-Output "SUMMARY $total $missingCount"

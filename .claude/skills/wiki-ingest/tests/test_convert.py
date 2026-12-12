@@ -145,6 +145,27 @@ def test_pptx_extracts_text_frames(tmp_path):
     assert "Slide 1" in result
 
 
+def test_pptx_extracts_table_cells(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(4), Inches(1)).table
+    table.cell(0, 0).text = "RiskTableHeader"
+    table.cell(0, 1).text = "Owner"
+    table.cell(1, 0).text = "SecretCellValue"
+    table.cell(1, 1).text = "Alex"
+    src = tmp_path / "table.pptx"
+    prs.save(src)
+
+    result = convert(src)
+    assert "RiskTableHeader" in result
+    assert "SecretCellValue" in result
+    assert "Owner" in result
+    assert "Alex" in result
+
+
 def test_pptx_includes_speaker_notes(tmp_path):
     from pptx import Presentation
 
@@ -457,7 +478,7 @@ def test_cli_bad_usage_exits_nonzero():
     assert result.returncode != 0
 
 
-def test_cli_refuses_to_overwrite_existing_output(tmp_path):
+def test_cli_writes_unique_name_when_output_exists(tmp_path):
     from docx import Document
     doc = Document()
     doc.add_paragraph("New content")
@@ -472,6 +493,9 @@ def test_cli_refuses_to_overwrite_existing_output(tmp_path):
         [sys.executable, str(script), str(src)],
         capture_output=True, text=True
     )
-    assert result.returncode != 0
-    assert "collision.md" in result.stderr
+    assert result.returncode == 0, result.stderr
+    out_path = pathlib.Path(result.stdout.strip())
+    assert out_path.name == "collision.converted.md"
+    assert out_path.exists()
+    assert "New content" in out_path.read_text()
     assert existing.read_text() == "Pre-existing content that must survive"
