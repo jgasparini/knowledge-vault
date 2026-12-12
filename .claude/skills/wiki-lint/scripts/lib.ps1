@@ -36,5 +36,63 @@ function Test-LinkablePage {
     param([string]$Path)
     $type = Get-PageType -Path $Path
     if (-not $type) { return $false }
-    return ($type -ne 'output' -and $type -ne 'query')
+    return ($type -ne 'output' -and $type -ne 'query' -and $type -ne 'thinking-log')
+}
+
+function Get-PageCatalog {
+    param([string]$Wiki)
+    $pages = [System.Collections.Generic.List[string]]::new()
+    $files = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue
+    foreach ($f in $files) {
+        $rel = ($f.FullName.Substring($Wiki.Length + 1)) -replace '\\', '/'
+        if ($rel.EndsWith('.md')) { $rel = $rel.Substring(0, $rel.Length - 3) }
+        $pages.Add($rel)
+    }
+    return $pages
+}
+
+function Resolve-WikiLink {
+    param(
+        [System.Collections.Generic.List[string]]$Catalog,
+        [string]$RawLink
+    )
+    if (-not $RawLink) { return $null }
+    $raw = ($RawLink -split '#')[0].Trim()
+    if ($raw.EndsWith('.md')) { $raw = $raw.Substring(0, $raw.Length - 3) }
+    if (-not $raw) { return $null }
+
+    if ($raw -match '[/\\]') {
+        $raw = $raw -replace '\\', '/'
+        $exact = $null
+        $suffixHits = [System.Collections.Generic.List[string]]::new()
+        foreach ($page in $Catalog) {
+            if ($page -eq $raw) { $exact = $page; break }
+            if ($page.EndsWith('/' + $raw)) { $suffixHits.Add($page) }
+        }
+        if ($exact) { return $exact }
+        if ($suffixHits.Count -eq 1) { return $suffixHits[0] }
+        return $null
+    }
+
+    $hits = [System.Collections.Generic.List[string]]::new()
+    foreach ($page in $Catalog) {
+        $base = $page
+        $slash = $page.LastIndexOf('/')
+        if ($slash -ge 0) { $base = $page.Substring($slash + 1) }
+        if ($base -eq $raw) { $hits.Add($page) }
+    }
+    if ($hits.Count -eq 1) { return $hits[0] }
+    return $null
+}
+
+function Get-FileWikiLinks {
+    param([string]$Path)
+    $content = Get-Content -Path $Path -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    $links = [System.Collections.Generic.List[string]]::new()
+    if (-not $content) { return $links }
+    foreach ($m in [regex]::Matches($content, '\[\[([^\]]+)\]\]')) {
+        $raw = ($m.Groups[1].Value -replace '\|.*$', '').Trim()
+        if ($raw) { $links.Add($raw) }
+    }
+    return $links
 }

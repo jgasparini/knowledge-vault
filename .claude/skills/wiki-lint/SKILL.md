@@ -4,7 +4,7 @@ description: >
   Run a lint pass on the wiki. Triggers when the user says "run a lint", "lint pass",
   "lint the wiki", "check the wiki", or "wiki health check". Runs 11 structural checks,
   auto-fixes index drift, missing cross-references, and frontmatter schema violations,
-  flags everything else for the user's decision, produces a standard report, and appends
+  flags everything else for the user's decision, produces a standard report, and prepends
   an entry to CHANGELOG.md.
   Use this after every 10–15 ingests, or whenever the wiki feels like it's drifting.
 ---
@@ -18,10 +18,13 @@ and status values). Today's date matters for staleness checks.
 
 ### Establish lint scope
 
-- **Project-scoped** (default): "lint [project name]" or "run a lint". Checks pages in
-  the named project. Scripted checks run globally (they must — inbound links come from
-  anywhere), but results are filtered to pages listed in the project INDEX.md.
-- **Global**: "full lint" or "lint all projects". No filtering — all pages, all projects.
+- **Project-scoped**: "lint [project name]". Checks pages in the named project. Scripted
+  checks run globally (they must — inbound links come from anywhere), but results are
+  filtered to pages listed in the project INDEX.md, including resource pages listed there.
+- **Area-scoped**: "lint [area name]". Same filtering, using `wiki/areas/[name]/INDEX.md`.
+- **Global**: "full lint", "lint all projects", or "run a lint" with no project or area
+  name. No filtering — all pages, all projects. If the request is ambiguous, ask which
+  scope to use rather than guessing a project.
 
 ### Locate the scripts
 
@@ -51,7 +54,8 @@ bash .claude/skills/wiki-lint/scripts/find-orphans.sh /path/to/wiki
 
 output format: `ORPHAN <inbound_count> <relative_path>` per orphan, then `SUMMARY <total> <orphan_count>`.
 
-**If project-scoped:** filter ORPHAN results to only pages listed in the project INDEX.md.
+**If project-scoped:** filter ORPHAN results to pages listed in the project INDEX.md,
+including resource pages listed there.
 
 For each orphan in scope, suggest the most natural existing page to add an inbound link from.
 Do not add links silently — list orphans and wait for instruction.
@@ -65,13 +69,21 @@ Run:
 bash .claude/skills/wiki-lint/scripts/find-missing-pages.sh /path/to/wiki
 ```
 
-output format: `MISSING <ref_count> [[link-name]]` per missing page, then `SUMMARY`.
+output format: `MISSING <ref_count> [[link-name]]` per missing page referenced twice or
+more, `MISSING_ONCE <ref_count> [[link-name]]` for a missing page referenced once, then
+`SUMMARY`. Report `MISSING_ONCE` lines as warnings. Do not create a stub for a single
+reference unless the surrounding context clearly names the intended page.
 
-**If project-scoped:** filter MISSING results to links that appear in project pages.
+**If project-scoped:** filter MISSING results to links that appear in project pages or in
+resource pages listed in the project INDEX.md.
 
-For each missing page: note the link name and reference count. Create a stub immediately —
-correct frontmatter, a one-line "What it is", and at least one inbound link. Note each stub
-created in CHANGELOG.md. If more than 10 missing pages are found, flag as a structural problem.
+For each missing page referenced twice or more: note the link name and reference count.
+Create a stub immediately in the folder implied by the surrounding link context
+(`wiki/resources/concepts/` for a concept, `wiki/resources/entities/` for an entity,
+`wiki/resources/topics/` for a topic, or the project or area folder named by a path link).
+Give the stub correct frontmatter, a one-line "What it is", and the two inbound links the
+schema requires. Note each stub created in CHANGELOG.md. If more than 10 missing pages are
+found, flag as a structural problem.
 
 ---
 
@@ -82,7 +94,10 @@ Run:
 bash .claude/skills/wiki-lint/scripts/check-index-drift.sh /path/to/wiki [projects/name]
 ```
 
-For project-scoped lint, pass the project subdirectory as the second argument.
+For project-scoped lint, pass the project subdirectory as the second argument
+(`projects/[name]`). For area-scoped lint, pass `areas/[name]`. The script then reports
+`NOT_INDEXED` only for pages under that folder, or for pages whose basename appears in
+that folder's INDEX.md.
 
 output format: `NOT_INDEXED <path>` and `BROKEN_ENTRY [[link]] in <index>`, then `SUMMARY`.
 
@@ -101,20 +116,28 @@ Run:
 bash .claude/skills/wiki-lint/scripts/check-frontmatter.sh /path/to/wiki
 ```
 
-output format: `BAD_FRONTMATTER <field> <value> <path>` and `MISSING_FIELD <field> <path>`
-per violation, then `SUMMARY <pages_checked> <violation_count>`.
+output format: `BAD_FRONTMATTER <field> <value> <path>`, `MISSING_FIELD <field> <path>`,
+`BAD_FILENAME <name> <path>`, and `UNPARSED_FRONTMATTER <path>` per violation, then
+`SUMMARY <pages_checked> <violation_count>`.
+
+Filename checks require lowercase hyphenated names, allow `_overview.md` and the
+navigation names, and flag date-like filenames. Tag checks allow zero tags, otherwise
+require 3–6 lowercase hyphenated tags. A page with a leading blank line or a UTF-8 BOM
+is parsed after those are stripped.
 
 Only pages whose `type:` matches one of the seven Section 3 page types (source, concept,
 entity, topic, project, area, person) are checked. Raw source files, web-clip imports with
 non-schema frontmatter, and `outputs/` working docs (`type: output`/`type: query`) are out
 of scope and never appear in the output.
 
-**If project-scoped:** filter results to pages under the project's folder.
+**If project-scoped:** filter results to pages under the project's folder and to resource
+pages listed in that project's INDEX.md.
 
 For each violation:
 - **MISSING_FIELD**: a required field is absent from frontmatter. If the correct value is
-  unambiguous (e.g. an `area:` field that should be `project:`), fix it directly. Otherwise
-  ask the user for the value.
+  unambiguous (for example a missing `updated:` whose value can be copied from `created:`),
+  fix it directly. Otherwise ask the user for the value. An `area:` field on a source is
+  valid for an area source and must not be rewritten as `project:`.
 - **BAD_FRONTMATTER**: the field's value is not in its Section 3 enum. Propose the correct
   value. If the value represents a genuine new case, follow the closed-enum proposal-gate
   rules in `meta/CLAUDE.md` (Sections 3.1 and 3.3) before extending the enum.
@@ -184,8 +207,9 @@ results in both project-scoped and global lint reports.
 
 ### Check 2 — Stubs ready to expand
 
-Pages with `status: stub` that now have 2+ source pages referencing them. List each with
-the sources that could support expansion. Do not expand silently — flag for the user's decision.
+Pages with `status: stub` whose `sources:` list has 2 or more entries. This is the same
+signal wiki-consolidate uses. List each with the sources that could support expansion.
+Do not expand silently — flag for the user's decision.
 
 To formally propose and apply status changes, run `wiki-consolidate` after this lint pass.
 
@@ -204,6 +228,8 @@ on how fast the page's domain moves (see `decay-rate` in `meta/CLAUDE.md` Sectio
   exactly one hub links to it, use that hub's `decay-rate` (mapped as above). If no hub links
   to it, or more than one does (no clear parent), fall back to the 30-day default.
 - **Everything else** (sources, projects, areas, people): 30-day default.
+
+Source and person pages carry `updated:`. Skip any page that has no `updated:` field.
 
 Check the `updated:` field in frontmatter against today's date using the resolved threshold,
 then cross-reference CHANGELOG.md for relevant ingests. List which ingests were missed, and
@@ -224,18 +250,30 @@ the tension visible. Note each fix in CHANGELOG.md.
 
 ### Check 6 — Archive candidates
 
+Run:
+
+```bash
+bash .claude/skills/wiki-lint/scripts/find-archive-candidates.sh /path/to/vault
+```
+
+On Windows, use `find-archive-candidates.ps1`.
+
 **Projects:** pages in `wiki/projects/` with `status: complete`. Flag — do not move without
 explicit instruction.
 
-**Resources/areas:** pages with `status: active` or `status: stub` not referenced in 90+ days.
-Flag with a one-sentence reason.
+**Resources/areas:** pages with `status: active` or `status: stub`, age of at least 90 days
+from `updated:` or `created:`, and no references. A page is referenced when another markdown
+file links to it, or when CHANGELOG.md mentions its basename. Flag with a one-sentence reason.
 
 ---
 
 ### Check 7 — QUESTIONS.md hygiene
 
 For project-scoped lint: read `wiki/projects/[name]/QUESTIONS.md`.
-For global lint: read both the project and root QUESTIONS.md files.
+For area-scoped lint: read `wiki/areas/[name]/QUESTIONS.md`.
+For global lint: read the project, area, and root QUESTIONS.md files.
+
+Open questions must carry `*raised YYYY-MM-DD*`. Keep that marker when an item is closed.
 
 **Step A — Close resolved items (manual):** For each open item (`- [ ]`): check whether a wiki
 page now resolves it. If yes, close it (`- [x]`) with a page reference. If it has been open
@@ -330,7 +368,7 @@ consolidation-count nudge.*
 
 ## After the report
 
-Append one entry to `CHANGELOG.md` (newest first):
+Prepend one entry to `CHANGELOG.md` (newest first):
 
 ```
 ## YYYY-MM-DD — Lint pass [scope]
@@ -403,6 +441,7 @@ bash .claude/skills/wiki-lint/scripts/check-frontmatter.sh /path/to/wiki
 bash .claude/skills/wiki-lint/scripts/find-duplicate-candidates.sh /path/to/wiki
 bash .claude/skills/wiki-lint/scripts/find-thin-topic-hubs.sh /path/to/wiki [days_threshold]
 bash .claude/skills/wiki-lint/scripts/check-health.sh /path/to/wiki
+bash .claude/skills/wiki-lint/scripts/find-archive-candidates.sh /path/to/vault
 ```
 
 **Windows 11:** use the `.ps1` equivalents via PowerShell (5.1+):
@@ -415,6 +454,7 @@ powershell -File .claude\skills\wiki-lint\scripts\check-frontmatter.ps1 C:\path\
 powershell -File .claude\skills\wiki-lint\scripts\find-duplicate-candidates.ps1 C:\path\to\wiki
 powershell -File .claude\skills\wiki-lint\scripts\find-thin-topic-hubs.ps1 C:\path\to\wiki [days_threshold]
 powershell -File .claude\skills\wiki-lint\scripts\check-health.ps1 C:\path\to\wiki
+powershell -File .claude\skills\wiki-lint\scripts\find-archive-candidates.ps1 C:\path\to\vault
 ```
 output format is identical — `ORPHAN`, `MISSING`, `NOT_INDEXED`, `BROKEN_ENTRY`, `BAD_FRONTMATTER`,
 `MISSING_FIELD`, `BAD_HEALTH`, `CANDIDATE`, `THIN_HUB`, and `SUMMARY` lines — so the rest of the

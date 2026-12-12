@@ -50,8 +50,27 @@ Assert-Equal "0" "$cleanExit" `
 $dirOutput = (& $Script $Fixtures | Out-String)
 $dirExit = $LASTEXITCODE
 
-Assert-LinePresent "SUMMARY 8" $dirOutput `
-    "scan-pii: scanning the fixtures directory finds all 8 matches"
+Assert-LinePresent "SUMMARY 9" $dirOutput `
+    "scan-pii: scanning the fixtures directory finds all 9 matches, including the PDF"
+
+$pdfFixture = Join-Path $Fixtures "pdf-with-pii.pdf"
+$pdfOutput = (& $Script $pdfFixture | Out-String)
+Assert-LinePresent "FINDING us-ssn ${pdfFixture}:" $pdfOutput `
+    "scan-pii: personal data stored as text inside a PDF is detected"
+
+$pdfTmp = Join-Path $env:TEMP ([System.Guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $pdfTmp -Force | Out-Null
+$pdfTarget = Join-Path $pdfTmp "pdf-with-pii.pdf"
+Copy-Item $pdfFixture $pdfTarget
+$pdfBefore = (Get-FileHash -LiteralPath $pdfTarget -Algorithm SHA256).Hash
+& $Script -Redact $pdfTarget | Out-Null
+$pdfRedactExit = $LASTEXITCODE
+$pdfAfter = (Get-FileHash -LiteralPath $pdfTarget -Algorithm SHA256).Hash
+Assert-Equal "1" "$pdfRedactExit" `
+    "scan-pii -Redact: rewriting a binary file is refused"
+Assert-Equal $pdfBefore $pdfAfter `
+    "scan-pii -Redact: a binary file is left unchanged"
+Remove-Item -Recurse -Force $pdfTmp
 
 Assert-Equal "1" "$dirExit" `
     "scan-pii: scanning a directory with findings exits 1"

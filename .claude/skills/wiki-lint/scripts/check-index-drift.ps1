@@ -7,8 +7,10 @@
 #
 # Arguments:
 #   $Wiki   Path to the wiki/ directory (required)
-#   $Scope  Optional: relative path to a project folder (e.g. projects/ai-native-engineering)
-#           When given, checks the project INDEX.md + root INDEX.md.
+#   $Scope  Optional: relative path to a project or area folder.
+#           When given, checks the scoped INDEX.md + root INDEX.md, and reports
+#           NOT_INDEXED only for pages under that folder or whose basename appears
+#           in the scoped INDEX.md.
 #           When omitted, checks all INDEX.md files against all content pages.
 #
 # output:
@@ -30,40 +32,52 @@ $Wiki = (Get-Item $Wiki).FullName.TrimEnd('\', '/')
 
 $navPattern = [regex]"[/\\](INDEX|QUESTIONS|CHANGELOG)\.md$"
 $ignoreLink = [regex]"^(INDEX|QUESTIONS|CHANGELOG|page-name|concept-name|entity-name)$"
-$linkRegex  = [regex]"\[\[([^\]]+)\]\]"
 
 $results = [System.Collections.Generic.List[string]]::new()
+$catalog = Get-PageCatalog -Wiki $Wiki
+$allIndexFiles = @(Get-ChildItem -Path $Wiki -Recurse -Filter "INDEX.md" -ErrorAction SilentlyContinue)
 
-# Pre-load all INDEX.md files
-$allIndexFiles = Get-ChildItem -Path $Wiki -Recurse -Filter "INDEX.md" -ErrorAction SilentlyContinue
+function Test-PageIndexed {
+    param([string]$Target)
+    foreach ($idx in $allIndexFiles) {
+        $links = Get-FileWikiLinks -Path $idx.FullName
+        foreach ($link in $links) {
+            $resolved = Resolve-WikiLink -Catalog $catalog -RawLink $link
+            if ($resolved -eq $Target) { return $true }
+        }
+    }
+    return $false
+}
 
-# ── Check 1: content pages not found in any INDEX.md ────────────────────────
+function Test-InProjectScope {
+    param([string]$RelPath)
+    if (-not $Scope) { return $true }
+    $scopeNorm = ($Scope -replace '\\', '/').TrimEnd('/')
+    if ($RelPath.StartsWith("$scopeNorm/")) { return $true }
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($RelPath)
+    $scopeIndex = Join-Path (Join-Path $Wiki ($scopeNorm -replace '/', [IO.Path]::DirectorySeparatorChar)) "INDEX.md"
+    if ($base -ne '_overview' -and (Test-Path $scopeIndex)) {
+        $indexText = Get-Content -LiteralPath $scopeIndex -Raw -ErrorAction SilentlyContinue
+        $pattern = '(^|[^A-Za-z0-9_-])' + [regex]::Escape($base) + '([^A-Za-z0-9_-]|$)'
+        if ($indexText -and [regex]::IsMatch($indexText, $pattern)) { return $true }
+    }
+    return $false
+}
 
 $contentPages = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notmatch $navPattern -and (Test-LinkablePage $_.FullName) } |
     Sort-Object FullName
 
 foreach ($page in $contentPages) {
-    $pagename = [System.IO.Path]::GetFileNameWithoutExtension($page.Name)
-    $escaped  = [regex]::Escape($pagename)
-    $pattern  = [regex]"\[\[([^\]|]*/)?${escaped}(\|[^\]]+)?\]\]"
-
-    $found = $false
-    foreach ($idx in $allIndexFiles) {
-        $content = Get-Content -Path $idx.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-        if ($content -and $pattern.IsMatch($content)) {
-            $found = $true
-            break
+    $relpath = ($page.FullName.Substring($Wiki.Length + 1)) -replace '\\', '/'
+    $target = $relpath
+    if ($target.EndsWith('.md')) { $target = $target.Substring(0, $target.Length - 3) }
+    if (-not (Test-PageIndexed -Target $target)) {
+        if (Test-InProjectScope -RelPath $relpath) {
+            $results.Add("NOT_INDEXED $relpath")
         }
     }
-
-    if (-not $found) {
-        $relpath = ($page.FullName.Substring($Wiki.Length + 1)) -replace '\\', '/'
-        $results.Add("NOT_INDEXED $relpath")
-    }
 }
-
-# ── Check 2: INDEX.md entries pointing to non-existent files ────────────────
 
 if ($Scope) {
     $scopeNorm = $Scope -replace '/', '\'
@@ -79,26 +93,14 @@ if ($Scope) {
 foreach ($indexfile in $checkIndexFiles) {
     if (-not (Test-Path $indexfile)) { continue }
     $relindex = ($indexfile.Substring($Wiki.Length + 1)) -replace '\\', '/'
-    $content  = Get-Content -Path $indexfile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-    if (-not $content) { continue }
-
-    foreach ($m in $linkRegex.Matches($content)) {
-        $rawlink  = ($m.Groups[1].Value -replace '\|.*$', '').Trim()
+    $links = Get-FileWikiLinks -Path $indexfile
+    foreach ($rawlink in $links) {
         $linkname = $rawlink -replace '^.*[/\\]', ''
+        $linkname = ($linkname -split '#')[0]
         if (-not $linkname) { $linkname = $rawlink }
-
         if ($ignoreLink.IsMatch($linkname)) { continue }
 
-        $found = Get-ChildItem -Path $Wiki -Recurse -Filter "${linkname}.md" -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-
-        if (-not $found -and ($rawlink -match '[/\\]')) {
-            $rawlinkFixed = $rawlink -replace '/', '\'
-            $found = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -like "*\${rawlinkFixed}.md" } |
-                Select-Object -First 1
-        }
-
+        $found = Resolve-WikiLink -Catalog $catalog -RawLink $rawlink
         if (-not $found) {
             $results.Add("BROKEN_ENTRY [[$rawlink]] in $relindex")
         }

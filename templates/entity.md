@@ -1,11 +1,12 @@
 ---
 type: entity
-entity-kind: person|company|tool|model|paper|research-group|standard
+entity-kind: person|company|tool|model|paper|research-group|standard|publication|regulation
 status: stub
 created: {{date}}
 updated: {{date}}
 tags: []
 sources: []
+resource:
 ---
 
 ## What it is

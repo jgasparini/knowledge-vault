@@ -27,6 +27,7 @@ time window calculation.
 
 - **Project-scoped** — the query names a project ("where did I leave off on
   ai-operating-system?")
+- **Area-scoped** — the query names an area ("where did I leave off on health?")
 - **Cross-cutting** — the query is general ("catch me up", "what have I been doing?")
 
 **Time window** — work out the start date, in this priority order:
@@ -50,6 +51,9 @@ the top and stop at the first entry older than the window's start date.
 For project-scoped queries, keep only entries that reference the project — by name, by
 scope tag, or via `[[page-name]]` wikilinks pointing into that project's pages.
 
+For area-scoped queries, keep only entries that mention the area by name or that link
+into `wiki/areas/[name]/`.
+
 This changelog scan is the baseline signal and works even when the project has no
 `_overview.md` yet (e.g. it's an area, not a project).
 
@@ -57,9 +61,11 @@ This changelog scan is the baseline signal and works even when the project has n
 
 ## Step 3 — Pull project decisions and open threads (project-scoped only)
 
-- Read the project's `_overview.md` — specifically `## Current status` and
-  `## Decisions log`
+- Read the project's `_overview.md` — specifically `## Current status`,
+  `## Open actions`, and `## Decisions log`
 - Read the project's `QUESTIONS.md` `## Open` section
+- For an area-scoped catch-up, read `wiki/areas/[name]/[name].md` and that area's
+  `QUESTIONS.md` `## Open` section instead
 - Skip this step entirely for cross-cutting catch-ups — the changelog window is the
   whole signal there. Optionally glance at root `wiki/QUESTIONS.md` `## Open` for
   threads that span multiple projects.

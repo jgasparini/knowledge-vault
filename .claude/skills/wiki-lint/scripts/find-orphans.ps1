@@ -23,14 +23,8 @@ $Wiki = (Get-Item $Wiki).FullName.TrimEnd('\', '/')
 
 $navPattern = [regex]"[/\\](INDEX|QUESTIONS|CHANGELOG)\.md$"
 
-# Load all .md file contents once for efficiency
 $allFiles = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction SilentlyContinue
-
-$fileMap = @{}
-foreach ($f in $allFiles) {
-    $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-    if ($content) { $fileMap[$f.FullName] = $content }
-}
+$catalog = Get-PageCatalog -Wiki $Wiki
 
 $contentPages = $allFiles |
     Where-Object { $_.FullName -notmatch $navPattern -and (Test-LinkablePage $_.FullName) } |
@@ -42,14 +36,22 @@ $results = [System.Collections.Generic.List[string]]::new()
 
 foreach ($page in $contentPages) {
     $total++
-    $pagename = [System.IO.Path]::GetFileNameWithoutExtension($page.Name)
-    $escaped = [regex]::Escape($pagename)
-    $pattern = [regex]"\[\[([^\]|]*/)?${escaped}(\|[^\]]+)?\]\]"
+    $target = ($page.FullName.Substring($Wiki.Length + 1)) -replace '\\', '/'
+    if ($target.EndsWith('.md')) { $target = $target.Substring(0, $target.Length - 3) }
 
     $inbound = 0
-    foreach ($kvp in $fileMap.GetEnumerator()) {
-        if ($kvp.Key -eq $page.FullName) { continue }
-        if ($pattern.IsMatch($kvp.Value)) { $inbound++ }
+    foreach ($other in $allFiles) {
+        if ($other.FullName -eq $page.FullName) { continue }
+        $otherType = Get-PageType -Path $other.FullName
+        if ($otherType -eq 'output' -or $otherType -eq 'query' -or $otherType -eq 'thinking-log') { continue }
+        $links = Get-FileWikiLinks -Path $other.FullName
+        foreach ($link in $links) {
+            $resolved = Resolve-WikiLink -Catalog $catalog -RawLink $link
+            if ($resolved -eq $target) {
+                $inbound++
+                break
+            }
+        }
     }
 
     if ($inbound -lt 2) {

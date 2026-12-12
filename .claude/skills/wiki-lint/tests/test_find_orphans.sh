@@ -139,3 +139,33 @@ assert_line_present "SUMMARY 6 5" "$output" \
   "find-orphans: summary counts 6 content pages checked, 5 orphans (raw sources and outputs/ excluded) (#38, R3)"
 
 rm -rf "$base"
+
+# thinking-log pages are working notes, not linkable content.
+base=$(mktemp -d)
+wiki="$base/audit vault/wiki"
+mkdir -p "$wiki"
+
+cat > "$wiki/linked.md" <<'EOF'
+---
+type: concept
+---
+# Linked
+EOF
+
+cat > "$wiki/notes.md" <<'EOF'
+---
+type: thinking-log
+---
+# Notes
+[[linked]]
+EOF
+
+output=$(bash "$SCRIPT" "$wiki")
+assert_line_absent "notes.md" "$output" \
+  "find-orphans: a type: thinking-log page is excluded from the content-page count"
+assert_line_present "ORPHAN 0 linked.md" "$output" \
+  "find-orphans: a thinking-log link does not count as an inbound link to a content page"
+assert_line_present "SUMMARY 1 1" "$output" \
+  "find-orphans: thinking-log pages are omitted from the checked count"
+
+rm -rf "$base"

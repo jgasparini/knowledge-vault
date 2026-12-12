@@ -68,6 +68,16 @@ def _table_to_markdown(table) -> str:
     return "\n".join(rows)
 
 
+def _pptx_table_to_markdown(table) -> str:
+    rows = []
+    for i, row in enumerate(table.rows):
+        cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+        rows.append("| " + " | ".join(cells) + " |")
+        if i == 0:
+            rows.append("| " + " | ".join(["---"] * len(cells)) + " |")
+    return "\n".join(rows)
+
+
 def _extract_media(src: pathlib.Path, zip_prefix: str, media_dir: pathlib.Path) -> list:
     """Extract files under zip_prefix from src (a zip-based Office file) into media_dir.
 
@@ -176,7 +186,11 @@ def convert(src: pathlib.Path, media_dir: pathlib.Path = None) -> str:
         for i, slide in enumerate(prs.slides, 1):
             lines.append(f"## Slide {i}")
             for shape in slide.shapes:
-                if shape.has_text_frame:
+                if getattr(shape, "has_table", False):
+                    table_md = _pptx_table_to_markdown(shape.table)
+                    if table_md.strip():
+                        lines.append(table_md)
+                elif shape.has_text_frame:
                     text = shape.text_frame.text.strip()
                     if text:
                         lines.append(text)
@@ -257,15 +271,30 @@ def convert(src: pathlib.Path, media_dir: pathlib.Path = None) -> str:
     raise ValueError(f"Unsupported format: {ext}")
 
 
+def _working_output_path(src: pathlib.Path) -> pathlib.Path:
+    """Return a markdown path that does not overwrite an existing file.
+
+    Prefer <stem>.md. If that path already exists, use <stem>.converted.md,
+    then <stem>.converted-2.md, and so on.
+    """
+    candidate = src.with_suffix(".md")
+    if not candidate.exists():
+        return candidate
+    n = 1
+    while True:
+        suffix = ".converted.md" if n == 1 else f".converted-{n}.md"
+        candidate = src.with_name(src.stem + suffix)
+        if not candidate.exists():
+            return candidate
+        n += 1
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        print("Usage: python convert.py <source_file>", file=sys.stderr)
+        print("Usage: python3 convert.py <source_file>", file=sys.stderr)
         sys.exit(1)
     src = pathlib.Path(sys.argv[1])
-    out = src.with_suffix(".md")
-    if out.exists():
-        print(f"Refusing to overwrite existing file: {out}", file=sys.stderr)
-        sys.exit(1)
+    out = _working_output_path(src)
     media_dir = out.parent / f"{out.stem}_media"
     out.write_text(convert(src, media_dir=media_dir), encoding="utf-8")
     print(out)

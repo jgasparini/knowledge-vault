@@ -119,3 +119,64 @@ Assert-LinePresent "SUMMARY 2 1" $output `
   "check-index-drift: summary counts both NOT_INDEXED findings and the BROKEN_ENTRY (vault path contains a space, outputs/ excluded) (R3)"
 
 Remove-Item -Recurse -Force $base
+
+$base = Join-Path $env:TEMP ([System.Guid]::NewGuid().ToString())
+$wiki = Join-Path $base "audit vault\wiki"
+New-Item -ItemType Directory -Path (Join-Path $wiki "outputs") -Force | Out-Null
+Set-Content -Path (Join-Path $wiki "outputs\thinking.md") -Encoding UTF8 -Value @'
+---
+type: thinking-log
+---
+# Thinking notes
+'@
+$output = (& $Script $wiki | Out-String)
+Assert-LineAbsent "thinking.md" $output `
+  "check-index-drift: a type: thinking-log page is excluded from index drift"
+Remove-Item -Recurse -Force $base
+
+$base = Join-Path $env:TEMP ([System.Guid]::NewGuid().ToString())
+$wiki = Join-Path $base "audit vault\wiki"
+New-Item -ItemType Directory -Path (Join-Path $wiki "projects\demo") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $wiki "projects\other") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $wiki "resources\concepts") -Force | Out-Null
+
+Set-Content -Path (Join-Path $wiki "INDEX.md") -Encoding UTF8 -Value @'
+# Index
+- [[projects/demo/_overview]]
+'@
+
+Set-Content -Path (Join-Path (Join-Path $wiki "projects\demo") "INDEX.md") -Encoding UTF8 -Value @'
+# Demo index
+- [[projects/demo/_overview]]
+'@
+
+Set-Content -Path (Join-Path $wiki "projects\demo\_overview.md") -Encoding UTF8 -Value @'
+---
+type: project
+---
+# Demo
+'@
+
+Set-Content -Path (Join-Path $wiki "projects\other\_overview.md") -Encoding UTF8 -Value @'
+---
+type: project
+---
+# Other
+'@
+
+Set-Content -Path (Join-Path $wiki "resources\concepts\unrelated.md") -Encoding UTF8 -Value @'
+---
+type: concept
+---
+# Unrelated
+'@
+
+$output = (& $Script $wiki "projects/demo" | Out-String)
+Assert-LineAbsent "projects/other/_overview.md" $output `
+  "check-index-drift: project scope omits unindexed pages outside the project"
+Assert-LineAbsent "resources/concepts/unrelated.md" $output `
+  "check-index-drift: project scope omits unindexed resources not named in the project index"
+Assert-LineAbsent "BROKEN_ENTRY [[projects/demo/_overview]]" $output `
+  "check-index-drift: a path link to one of two overview pages is not broken"
+
+Remove-Item -Recurse -Force $base

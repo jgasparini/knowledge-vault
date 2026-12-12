@@ -36,7 +36,7 @@ entity-kind: organisation
 status: active
 created: 2026-01-01
 updated: 2026-01-01
-tags: [test]
+tags: [alpha, beta, gamma]
 sources: []
 ---
 
@@ -48,7 +48,8 @@ cat > "$wiki/projects/demo/sources/good-source.md" <<'EOF'
 type: source
 status: processed
 created: 2026-01-01
-tags: [test]
+updated: 2026-01-01
+tags: [alpha, beta, gamma]
 source-type: article
 reliability: primary
 origin: https://example.com
@@ -63,7 +64,8 @@ cat > "$wiki/projects/demo/sources/missing-field-source.md" <<'EOF'
 type: source
 status: processed
 created: 2026-01-01
-tags: [test]
+updated: 2026-01-01
+tags: [alpha, beta, gamma]
 source-type: article
 reliability: primary
 origin: https://example.com
@@ -110,5 +112,88 @@ assert_line_absent "web-clip.md" "$output" \
 
 assert_line_present "SUMMARY 3 2" "$output" \
   "check-frontmatter: summary counts 3 in-scope pages, 2 violations (vault path contains a space)"
+
+rm -rf "$base"
+
+base=$(mktemp -d)
+wiki="$base/audit vault/wiki"
+mkdir -p "$wiki/resources/concepts" "$wiki/areas/health/sources"
+
+cat > "$wiki/resources/concepts/archived-concept.md" <<'EOF'
+---
+type: concept
+status: archived
+created: 2026-01-01
+updated: 2026-01-01
+tags: [alpha, beta, gamma]
+sources: []
+---
+# Archived
+EOF
+
+cat > "$wiki/areas/health/sources/area-source.md" <<'EOF'
+---
+type: source
+status: processed
+created: 2026-01-01
+updated: 2026-01-01
+tags: [alpha, beta, gamma]
+source-type: article
+reliability: primary
+origin: note.md
+area: health
+---
+# Area source
+EOF
+
+cat > "$wiki/resources/concepts/Bad_Name.md" <<'EOF'
+---
+type: concept
+status: active
+created: 2026-01-01
+updated: 2026-01-01
+tags: [One]
+sources: []
+---
+# Bad name
+EOF
+
+printf '\xEF\xBB\xBF\n---\ntype: concept\nstatus: active\n' > "$wiki/resources/concepts/unparsed-concept.md"
+printf 'type: concept\nstatus: active\n' >> "$wiki/resources/concepts/unparsed-concept.md"
+
+cat > "$wiki/resources/concepts/dated-2026-01-01.md" <<'EOF'
+---
+type: concept
+status: active
+created: 2026-01-01
+updated: 2026-01-01
+tags: []
+sources: []
+---
+# Dated
+EOF
+
+output=$(bash "$SCRIPT" "$wiki")
+
+assert_line_absent "archived-concept.md" "$output" \
+  "check-frontmatter: status archived is valid on a concept page"
+
+assert_line_absent "area-source.md" "$output" \
+  "check-frontmatter: a source may name its area instead of a project"
+
+assert_line_present "BAD_FILENAME Bad_Name.md resources/concepts/Bad_Name.md" "$output" \
+  "check-frontmatter: flags a filename that is not lowercase hyphenated"
+
+assert_line_present "BAD_FRONTMATTER tags One resources/concepts/Bad_Name.md" "$output" \
+  "check-frontmatter: flags a tag that is not lowercase"
+
+assert_line_present "BAD_FRONTMATTER tags 1 resources/concepts/Bad_Name.md" "$output" \
+  "check-frontmatter: flags a tag count outside 0 or 3-6"
+
+assert_line_present "UNPARSED_FRONTMATTER resources/concepts/unparsed-concept.md" "$output" \
+  "check-frontmatter: flags frontmatter that has type: but no closing delimiter"
+
+assert_line_present "BAD_FILENAME dated-2026-01-01.md resources/concepts/dated-2026-01-01.md" "$output" \
+  "check-frontmatter: flags a date-like filename"
 
 rm -rf "$base"

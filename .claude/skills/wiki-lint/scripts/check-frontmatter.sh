@@ -10,8 +10,9 @@
 # frontmatter) or a `type:` outside this set (e.g. output, query — outputs/
 # working docs use an ad-hoc schema, not Section 3) are out of scope and skipped.
 #
-# Enums and required fields below are hardcoded from meta/CLAUDE.md Section 3
-# as of 2026-06-10. If that schema changes, update this script to match.
+# Enums and required fields below are a hardcoded mirror of meta/CLAUDE.md
+# Section 3. check-enum-drift.sh guards the closed enums against that schema.
+# If the schema changes, update this script to match.
 #
 # output (one line per violation):
 #   BAD_FRONTMATTER <field> <value> <relative_path>
@@ -28,14 +29,78 @@ ENTITY_KINDS=" person company tool model paper research-group standard publicati
 RELATIONSHIPS=" colleague stakeholder external vendor peer "
 DECAY_RATES=" fast slow stable "
 
+# prepared_content <file> — strip a UTF-8 BOM and leading blank lines.
+prepared_content() {
+  sed '1s/^\xEF\xBB\xBF//' "$1" | awk '
+    BEGIN { skip=1 }
+    skip && /^[[:space:]]*$/ { next }
+    { skip=0; print }
+  '
+}
+
 # frontmatter <file> — print the lines of YAML frontmatter (between the first
 # two '---' lines), or nothing if the file has no frontmatter block.
 frontmatter() {
-  awk '
+  prepared_content "$1" | awk '
     NR==1 { if ($0 != "---") exit; next }
     /^---$/ { exit }
     { print }
-  ' "$1"
+  '
+}
+
+frontmatter_closed() {
+  prepared_content "$1" | awk '
+    NR==1 { if ($0 != "---") exit 1; next }
+    /^---$/ { found=1; exit }
+    END { exit(found ? 0 : 1) }
+  '
+}
+
+tags_report() {
+  local fm="$1" relpath="$2" raw items item count=0
+  has_field "$fm" tags || return 0
+  raw=$(field_value "$fm" tags)
+  if printf '%s\n' "$fm" | grep -q '^tags:[[:space:]]*$'; then
+    items=$(printf '%s\n' "$fm" | awk '
+      /^tags:[[:space:]]*$/ { found=1; next }
+      found && /^[[:space:]]*-[[:space:]]/ {
+        sub(/^[[:space:]]*-[[:space:]]*/, "")
+        gsub(/^["'"'"']|["'"'"']$/, "")
+        print
+        next
+      }
+      found { exit }
+    ')
+  else
+    items=$(printf '%s' "$raw" | sed 's/^\[//; s/\]$//' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^["'"'"']//; s/["'"'"']$//' | sed '/^$/d')
+  fi
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    count=$((count + 1))
+    item="${item#\#}"
+    if ! [[ "$item" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+      echo "BAD_FRONTMATTER tags $item $relpath" >> "$tmpout"
+    fi
+  done <<< "$items"
+  if [ "$count" -ne 0 ] && { [ "$count" -lt 3 ] || [ "$count" -gt 6 ]; }; then
+    echo "BAD_FRONTMATTER tags $count $relpath" >> "$tmpout"
+  fi
+}
+
+filename_report() {
+  local page="$1" relpath="$2" base stem
+  base=$(basename "$page")
+  stem="${base%.md}"
+  case "$base" in
+    INDEX.md|QUESTIONS.md|CHANGELOG.md|_overview.md) return 0 ;;
+  esac
+  if [[ "$stem" =~ [0-9]{4}(-[0-9]{2}-[0-9]{2})? ]]; then
+    echo "BAD_FILENAME $base $relpath" >> "$tmpout"
+    return 0
+  fi
+  if ! [[ "$stem" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+    echo "BAD_FILENAME $base $relpath" >> "$tmpout"
+  fi
 }
 
 # field_value <frontmatter> <field> — print the value of a top-level field,
@@ -54,6 +119,15 @@ tmpout=$(mktemp)
 checked=0
 
 while IFS= read -r page; do
+  relpath="${page#"$WIKI/"}"
+  if ! frontmatter_closed "$page"; then
+    if prepared_content "$page" | grep -qE '^type:'; then
+      checked=$((checked + 1))
+      echo "UNPARSED_FRONTMATTER $relpath" >> "$tmpout"
+    fi
+    continue
+  fi
+
   fm=$(frontmatter "$page")
   [ -z "$fm" ] && continue
 
@@ -65,26 +139,34 @@ while IFS= read -r page; do
   esac
 
   checked=$((checked + 1))
-  relpath="${page#"$WIKI/"}"
 
   case "$type" in
-    source)  required="status created tags source-type reliability origin project" ;;
+    source)  required="status created updated tags source-type reliability origin" ;;
     concept) required="status created updated tags sources" ;;
     entity)  required="entity-kind status created updated tags sources" ;;
     topic)   required="status created updated tags sources" ;;
     project) required="status created updated tags goal deadline stakeholders review-date" ;;
     area)    required="status created updated tags" ;;
-    person)  required="status created tags organisation role relationship last-contact" ;;
+    person)  required="status created updated tags organisation role relationship last-contact" ;;
   esac
 
   for field in $required; do
     has_field "$fm" "$field" || echo "MISSING_FIELD $field $relpath" >> "$tmpout"
   done
 
+  if [ "$type" = "source" ]; then
+    if ! has_field "$fm" project && ! has_field "$fm" area; then
+      echo "MISSING_FIELD project $relpath" >> "$tmpout"
+    fi
+  fi
+
+  tags_report "$fm" "$relpath"
+  filename_report "$page" "$relpath"
+
   status=$(field_value "$fm" status)
   case "$type" in
     source)               valid_status=" processed stub " ;;
-    concept|entity|topic) valid_status=" stub active evergreen " ;;
+    concept|entity|topic) valid_status=" stub active evergreen archived " ;;
     project)              valid_status=" active on-hold complete archived " ;;
     area|person)          valid_status=" active archived " ;;
   esac

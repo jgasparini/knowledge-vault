@@ -65,8 +65,27 @@ redact_file() {
   return 0
 }
 
+is_binary_file() {
+  LC_ALL=C grep -qI . "$1" && return 1
+  nul_count=$(LC_ALL=C tr -cd '\000' < "$1" | wc -c | tr -d ' ')
+  if [ "$nul_count" -gt 0 ]; then
+    return 0
+  fi
+  if ! LC_ALL=C grep -q . "$1" 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
 FINDINGS_COUNT=0
 for file in "${FILES[@]}"; do
+  scan_file="$file"
+  extracted=""
+  if is_binary_file "$file"; then
+    extracted=$(mktemp)
+    LC_ALL=C tr -c '[:print:]\n\t' '\n' < "$file" > "$extracted"
+    scan_file="$extracted"
+  fi
   for i in "${!PATTERN_NAMES[@]}"; do
     name="${PATTERN_NAMES[$i]}"
     regex="${PATTERN_REGEXES[$i]}"
@@ -74,13 +93,19 @@ for file in "${FILES[@]}"; do
       [ -z "$line_no" ] && continue
       echo "FINDING $name $file:$line_no"
       FINDINGS_COUNT=$((FINDINGS_COUNT + 1))
-    done < <(grep -nIE -- "$regex" "$file" 2>/dev/null | cut -d: -f1)
+    done < <(grep -nE -- "$regex" "$scan_file" 2>/dev/null | cut -d: -f1)
   done
+  [ -n "$extracted" ] && rm -f "$extracted"
 done
 
 REDACT_ERROR=0
 if [ "$REDACT" -eq 1 ] && [ "$FINDINGS_COUNT" -gt 0 ]; then
   for file in "${FILES[@]}"; do
+    if is_binary_file "$file"; then
+      echo "scan-pii: refusing to rewrite binary file in place: $file" >&2
+      REDACT_ERROR=1
+      continue
+    fi
     redact_file "$file" || REDACT_ERROR=1
   done
 fi

@@ -3,10 +3,13 @@
 *.canvas
 wiki/*
 !wiki/.gitkeep
+!wiki/INDEX.md
+!wiki/QUESTIONS.md
 archive/
 inbox/
 docs/
 outputs/*
 !outputs/.gitkeep
-CHANGELOG.md
-meta/health.md
+.pytest_cache/
+__pycache__/
+*.pyc

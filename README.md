@@ -11,6 +11,11 @@ There's real appeal to using Claude and Obsidian as a long-term memory system �
 - [Obsidian](https://obsidian.md) (free) — for reading and navigating your wiki
 - A Claude account — [Claude.ai](https://claude.ai) for the desktop app, or [Claude Code](https://claude.ai/code) for the terminal
 - Git — only needed if you use the clone option below; otherwise use Download ZIP
+- Python 3, plus the conversion packages used for office, spreadsheet, and email files:
+
+```bash
+python3 -m pip install -r requirements-dev.txt
+```
 
 ---
 
@@ -26,7 +31,7 @@ Go to the repository page → click **Code** → **Download ZIP** → unzip it s
 **Option B — Clone:**
 
 ```bash
-git clone https://github.com/your-username/knowledge-vault.git
+git clone https://github.com/jgasparini/knowledge-vault.git
 ```
 
 ### 2. Open in Obsidian
@@ -76,7 +81,7 @@ Tell Claude:
 
 > **"Ingest the inbox"**
 
-Before reading the file, Claude scans it for accidentally-included credentials (API keys, tokens, passwords, private keys). If it finds one, it shows you the pattern and location — never the secret itself — and asks whether to stop or redact and continue.
+Before reading the file, Claude scans it for accidentally-included credentials (API keys, tokens, passwords, private keys), including text stored inside PDFs and other binary files. If it finds one, it shows you the pattern and location — never the secret itself — and asks whether to stop or redact and continue. If a converted source is redacted, only the redacted markdown is kept.
 
 Claude then scans for high-sensitivity personal identifiers (national insurance and social security numbers, card numbers, bank details, IBANs, NHS numbers, passport numbers). If it finds one, it shows you the pattern and location — never the value itself — and asks whether to stop, redact and continue, or continue without redacting.
 

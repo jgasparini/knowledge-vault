@@ -34,7 +34,7 @@ against a file or directory, using `scripts/scan-secrets.sh` (macOS/Linux) or
    ```
 
    `<path>` may be a single file or a directory. Directories are scanned
-   recursively, excluding `.git/`, `node_modules/`, and binary files.
+   recursively, excluding `.git/` and `node_modules/`. Binary files, including PDFs, are scanned by extracting printable text.
 
 2. Read the output:
    - Each match is reported as `FINDING <pattern-name> <file>:<line>`. The
@@ -68,7 +68,7 @@ against a file or directory, using `scripts/scan-secrets.sh` (macOS/Linux) or
      This rewrites each match in place as `[REDACTED:<pattern-name>]` (a
      multi-line `private-key-block` match collapses to a single redacted
      line). Re-run the scan in default mode to confirm `SUMMARY 0`, then
-     proceed with the original task using the redacted file(s).
+     proceed with the original task using the redacted file(s). Binary files are not rewritten in place; redaction of a binary file is refused and the file is left unchanged.
 
 A finding never silently passes through — the caller never proceeds without
 an explicit user choice — and never silently blocks — the user always sees
@@ -92,5 +92,6 @@ proceed with a secret left intact.
   `private-key-block` — with a placeholder permanently removes that text. If
   surrounding prose depends on it, the redacted file will read oddly. This is
   why redaction is always a per-finding user choice, never automatic.
-- **Text content only.** Binary files (images, PDFs, etc.) are skipped and
-  are not inspected, whether scanning a single file or a directory.
+- **Printable text.** Binary files are inspected by extracting printable text.
+  Credentials that exist only as compressed or image data, with no printable
+  characters, are not detected.

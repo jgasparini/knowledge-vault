@@ -38,22 +38,34 @@ function Test-BinaryFile {
 }
 
 if (Test-Path -LiteralPath $Path -PathType Leaf) {
-    if (Test-BinaryFile $Path) {
-        $Files = @()
-    } else {
-        $Files = @($Path)
-    }
+    $Files = @($Path)
 } elseif (Test-Path -LiteralPath $Path -PathType Container) {
     $Files = @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force |
         Where-Object {
             $_.FullName -notmatch '[\\/]\.git[\\/]' -and
             $_.FullName -notmatch '[\\/]node_modules[\\/]'
         } |
-        Where-Object { -not (Test-BinaryFile $_.FullName) } |
         ForEach-Object { $_.FullName })
 } else {
     Write-Error "scan-secrets: ${Path}: no such file or directory"
     exit 1
+}
+
+function Get-ScanLines {
+    param([string]$FilePath)
+    if (Test-BinaryFile $FilePath) {
+        $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+        $chars = foreach ($b in $bytes) {
+            if ($b -eq 9 -or $b -eq 10 -or $b -eq 13 -or ($b -ge 32 -and $b -le 126)) {
+                [char]$b
+            } else {
+                [char]10
+            }
+        }
+        $text = -join $chars
+        return @($text -split "`r?`n")
+    }
+    return @(Get-Content -LiteralPath $FilePath)
 }
 
 $PatternNames = @()
@@ -104,7 +116,7 @@ function Invoke-Redaction {
 
 $FindingsCount = 0
 foreach ($file in $Files) {
-    $lines = @(Get-Content -LiteralPath $file)
+    $lines = @(Get-ScanLines -FilePath $file)
     for ($i = 0; $i -lt $PatternNames.Length; $i++) {
         $name = $PatternNames[$i]
         $regex = $PatternRegexes[$i]
@@ -120,6 +132,11 @@ foreach ($file in $Files) {
 $RedactError = $false
 if ($Redact -and $FindingsCount -gt 0) {
     foreach ($file in $Files) {
+        if (Test-BinaryFile $file) {
+            Write-Error "scan-secrets: refusing to rewrite binary file in place: $file"
+            $RedactError = $true
+            continue
+        }
         try {
             Invoke-Redaction -FilePath $file
         } catch {

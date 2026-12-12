@@ -1,6 +1,6 @@
 ---
 name: email-processor
-description: Process and triage unread emails in a Microsoft 365 / Outlook inbox. Use this skill whenever the user says things like "process my inbox", "triage my emails", "clean up my inbox", "what emails need replies", "clear my inbox", "help me catch up on email", "what should I do with my emails", or any variation of email management or inbox review. The skill reads unread emails, learns the user's reply patterns from sent mail, classifies each email into archive/unsubscribe/reply/keep buckets, presents a full proposal for approval, then — only after explicit confirmation — archives emails, opens unsubscribe links, or creates draft replies in Outlook in the user's own voice. Never sends. Never deletes, moves, unsubscribes, or drafts without explicit per-item confirmation.
+description: Process and triage unread emails in a Microsoft 365 / Outlook inbox. Use this skill whenever the user says things like "process my inbox", "triage my emails", "clean up my inbox", "what emails need replies", "clear my inbox", "help me catch up on email", "what should I do with my emails", or any variation of email management or inbox review. The skill reads unread emails, learns the user's reply patterns from sent mail, classifies each email into archive/unsubscribe/reply/keep buckets, presents a full proposal for approval, then — only after explicit confirmation — archives emails, opens unsubscribe links, or creates draft replies in Outlook in the user's own voice. Never sends. Deletes a message only after explicit approval. Never deletes, moves, unsubscribes, or drafts without explicit per-item confirmation.
 ---
 
 # Inbox Processor
@@ -16,13 +16,13 @@ Triage the user's Microsoft 365 inbox in four phases: voice sampling → inbox a
 
 ## Authentication
 
-Before doing anything else, check whether the Microsoft 365 / Zapier Outlook connection is working by making a lightweight test call. If it fails or returns an auth error, use `mcp__claude_ai_Microsoft_365__authenticate` to guide the user through re-authentication before proceeding.
+Before doing anything else, check whether the Microsoft 365 / Outlook connection is working by making a lightweight test call. If it fails or returns an auth error, use the host's mail authentication capability to guide the user through re-authentication before proceeding. On Claude.ai with the Zapier connection, that capability is named `mcp__claude_ai_Microsoft_365__authenticate`; other hosts expose the same capability under their own tool names.
 
 ---
 
 ## Phase 1: Voice Sampling (internal — do not narrate to user)
 
-Fetch the 30 most recent sent emails using `mcp__claude_ai_Zapier__microsoft_outlook_find_emails_in_specific_folder` (folder: "Sent Items").
+Fetch the 30 most recent sent emails from the Sent Items folder. On Claude.ai with Zapier, the example tool is `mcp__claude_ai_Zapier__microsoft_outlook_find_emails_in_specific_folder`. Use the host's equivalent mail-search capability when that name is unavailable.
 
 Build an internal voice profile capturing:
 - Greeting and sign-off patterns (e.g. "Hi X," vs "Dear X," vs no greeting)
@@ -37,11 +37,11 @@ Keep this profile silently in context — it informs draft writing later but the
 
 ## Phase 2: Inbox Analysis
 
-Fetch emails from the **primary Inbox folder** using `mcp__claude_ai_Zapier__microsoft_outlook_find_emails_in_specific_folder` with `folderId` set to `Inbox`. Do NOT use the broad `find_emails` tool — it searches across all folders and returns old emails from throughout the entire mailbox, not just the current inbox.
+Fetch emails from the **primary Inbox folder**. On Claude.ai with Zapier, the example tool is `mcp__claude_ai_Zapier__microsoft_outlook_find_emails_in_specific_folder` with `folderId` set to `Inbox`. Prefer a folder-scoped search over a mailbox-wide search, which returns old emails from throughout the entire mailbox.
 
 The tool returns up to 10 results per call. To fetch up to 50, call it in pages using `startDate` and `endDate` to walk backwards in time, or call it multiple times with different date windows and merge the results. Process the most recent 50 emails and note how many were skipped if the inbox is larger.
 
-For emails where you need the full body to classify them accurately, use `mcp__claude_ai_Zapier__microsoft_outlook_make_api_get_request` to fetch the full message content.
+For emails where you need the full body to classify them accurately, fetch the full message content. On Claude.ai with Zapier, the example tool is `mcp__claude_ai_Zapier__microsoft_outlook_make_api_get_request`.
 
 Assign each email to exactly one category:
 
@@ -118,17 +118,17 @@ Work through each category the user approved.
 ### Archiving
 
 For each approved Archive item:
-1. Move to Archive folder using `mcp__claude_ai_Zapier__microsoft_outlook_move_email_to_folder`
+1. Move the message to the Archive folder. On Claude.ai with Zapier, the example tool is `mcp__claude_ai_Zapier__microsoft_outlook_move_email_to_folder`.
 2. Briefly confirm: "Archived: [subject]"
 
 ### Unsubscribing
 
 For each approved Unsubscribe item, handle one at a time:
 1. State: "About to open the unsubscribe link for [sender name] — is that right?"
-2. After confirmation, open the URL: `open "[url]"` via Bash (macOS)
+2. After confirmation, open the URL with the platform opener: `open "[url]"` on macOS, `xdg-open "[url]"` on Linux, or `Start-Process "[url]"` on Windows.
 3. Report: "Unsubscribe link opened for [sender]. The unsubscription may take a day or two to take effect."
 4. Ask: "Would you like to delete this email from your inbox now? It will be permanently removed."
-5. If the user confirms: delete the email using `mcp__claude_ai_Zapier__microsoft_outlook_delete_email`; confirm "Deleted: [subject]".
+5. If the user confirms: delete the email with the host's delete capability (on Claude.ai with Zapier, `mcp__claude_ai_Zapier__microsoft_outlook_delete_email`); confirm "Deleted: [subject]".
 6. If the user declines or says nothing: skip silently and move to the next item.
 
 ### Draft Replies
@@ -152,7 +152,7 @@ For each approved reply item, work through them one at a time:
    Does this look right? Say 'create it', suggest changes, or 'skip' to move on.
    ```
 5. Only after the user approves (or requests edits and you revise to their satisfaction):
-   - Create the draft using `mcp__claude_ai_Zapier__microsoft_outlook_create_draft_reply`
+   - Create the draft with the host's draft-reply capability (on Claude.ai with Zapier, `mcp__claude_ai_Zapier__microsoft_outlook_create_draft_reply`)
    - Confirm: "Draft saved to your Outlook Drafts folder."
 
 ---

@@ -11,8 +11,9 @@
 # frontmatter) or a `type:` outside this set (e.g. output, query — outputs/
 # working docs use an ad-hoc schema, not Section 3) are out of scope and skipped.
 #
-# Enums and required fields below are hardcoded from meta/CLAUDE.md Section 3
-# as of 2026-06-10. If that schema changes, update this script to match.
+# Enums and required fields below are a hardcoded mirror of meta/CLAUDE.md
+# Section 3. check-enum-drift.sh guards the closed enums against that schema.
+# If the schema changes, update this script to match.
 #
 # output (one line per violation):
 #   BAD_FRONTMATTER <field> <value> <relative_path>
@@ -35,23 +36,98 @@ $relationships = @('colleague', 'stakeholder', 'external', 'vendor', 'peer')
 $decayRates = @('fast', 'slow', 'stable')
 
 $requiredFields = @{
-    source  = @('status', 'created', 'tags', 'source-type', 'reliability', 'origin', 'project')
+    source  = @('status', 'created', 'updated', 'tags', 'source-type', 'reliability', 'origin')
     concept = @('status', 'created', 'updated', 'tags', 'sources')
     entity  = @('entity-kind', 'status', 'created', 'updated', 'tags', 'sources')
     topic   = @('status', 'created', 'updated', 'tags', 'sources')
     project = @('status', 'created', 'updated', 'tags', 'goal', 'deadline', 'stakeholders', 'review-date')
     area    = @('status', 'created', 'updated', 'tags')
-    person  = @('status', 'created', 'tags', 'organisation', 'role', 'relationship', 'last-contact')
+    person  = @('status', 'created', 'updated', 'tags', 'organisation', 'role', 'relationship', 'last-contact')
 }
 
 $validStatus = @{
     source  = @('processed', 'stub')
-    concept = @('stub', 'active', 'evergreen')
-    entity  = @('stub', 'active', 'evergreen')
-    topic   = @('stub', 'active', 'evergreen')
+    concept = @('stub', 'active', 'evergreen', 'archived')
+    entity  = @('stub', 'active', 'evergreen', 'archived')
+    topic   = @('stub', 'active', 'evergreen', 'archived')
     project = @('active', 'on-hold', 'complete', 'archived')
     area    = @('active', 'archived')
     person  = @('active', 'archived')
+}
+
+function Get-PreparedLines {
+    param([string]$Path)
+    $raw = Get-Content -Path $Path -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    if ($null -eq $raw) { return @() }
+    if ($raw.Length -gt 0 -and [int][char]$raw[0] -eq 0xFEFF) {
+        $raw = $raw.Substring(1)
+    }
+    $lines = @($raw -split "`r?`n")
+    $start = 0
+    while ($start -lt $lines.Count -and $lines[$start] -match '^\s*$') { $start++ }
+    if ($start -ge $lines.Count) { return @() }
+    return @($lines[$start..($lines.Count - 1)])
+}
+
+function Test-FrontmatterClosed {
+    param([string[]]$Lines)
+    if ($Lines.Count -eq 0 -or $Lines[0] -ne '---') { return $false }
+    for ($i = 1; $i -lt $Lines.Count; $i++) {
+        if ($Lines[$i] -eq '---') { return $true }
+    }
+    return $false
+}
+
+function Add-TagFindings {
+    param([string[]]$FmLines, [string]$RelPath)
+    if (-not (Test-HasField -FmLines $FmLines -Field 'tags')) { return }
+    $items = [System.Collections.Generic.List[string]]::new()
+    $raw = Get-FieldValue -FmLines $FmLines -Field 'tags'
+    $block = $false
+    foreach ($line in $FmLines) {
+        if ($line -match '^tags:\s*$') { $block = $true; continue }
+        if ($block) {
+            if ($line -match '^\s*-\s*(.*)$') {
+                $items.Add($Matches[1].Trim().Trim('"').Trim("'"))
+                continue
+            }
+            break
+        }
+    }
+    if (-not $block -and $raw) {
+        $inner = $raw.Trim()
+        if ($inner.StartsWith('[') -and $inner.EndsWith(']')) {
+            $inner = $inner.Substring(1, $inner.Length - 2)
+        }
+        foreach ($part in $inner.Split(',')) {
+            $item = $part.Trim().Trim('"').Trim("'")
+            if ($item) { $items.Add($item) }
+        }
+    }
+    foreach ($item in $items) {
+        $tag = $item
+        if ($tag.StartsWith('#')) { $tag = $tag.Substring(1) }
+        if ($tag -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') {
+            $script:results.Add("BAD_FRONTMATTER tags $item $RelPath")
+        }
+    }
+    if ($items.Count -ne 0 -and ($items.Count -lt 3 -or $items.Count -gt 6)) {
+        $script:results.Add("BAD_FRONTMATTER tags $($items.Count) $RelPath")
+    }
+}
+
+function Add-FilenameFindings {
+    param([string]$Path, [string]$RelPath)
+    $base = [System.IO.Path]::GetFileName($Path)
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    if ($base -in @('INDEX.md', 'QUESTIONS.md', 'CHANGELOG.md', '_overview.md')) { return }
+    if ($stem -match '[0-9]{4}(-[0-9]{2}-[0-9]{2})?') {
+        $script:results.Add("BAD_FILENAME $base $RelPath")
+        return
+    }
+    if ($stem -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') {
+        $script:results.Add("BAD_FILENAME $base $RelPath")
+    }
 }
 
 # Get-Frontmatter <lines> — return the lines of YAML frontmatter (between the
@@ -103,9 +179,20 @@ $allFiles = Get-ChildItem -Path $Wiki -Recurse -Filter "*.md" -ErrorAction Silen
     Sort-Object FullName
 
 foreach ($page in $allFiles) {
-    $raw = Get-Content -Path $page.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-    if (-not $raw) { continue }
-    $content = $raw -split "`r?`n"
+    $content = @(Get-PreparedLines -Path $page.FullName)
+    if ($content.Count -eq 0) { continue }
+    $relpathEarly = ($page.FullName.Substring($Wiki.Length + 1)) -replace '\\', '/'
+    if (-not (Test-FrontmatterClosed -Lines $content)) {
+        $hasType = $false
+        foreach ($line in $content) {
+            if ($line -match '^type:') { $hasType = $true; break }
+        }
+        if ($hasType) {
+            $checked++
+            $results.Add("UNPARSED_FRONTMATTER $relpathEarly")
+        }
+        continue
+    }
 
     $fm = Get-Frontmatter -Lines $content
     if (-not $fm) { continue }
@@ -121,6 +208,15 @@ foreach ($page in $allFiles) {
             $results.Add("MISSING_FIELD $field $relpath")
         }
     }
+
+    if ($type -eq 'source') {
+        if (-not (Test-HasField -FmLines $fm -Field 'project') -and -not (Test-HasField -FmLines $fm -Field 'area')) {
+            $results.Add("MISSING_FIELD project $relpath")
+        }
+    }
+
+    Add-TagFindings -FmLines $fm -RelPath $relpath
+    Add-FilenameFindings -Path $page.FullName -RelPath $relpath
 
     $status = Get-FieldValue -FmLines $fm -Field 'status'
     if ($status -and ($validStatus[$type] -notcontains $status)) {

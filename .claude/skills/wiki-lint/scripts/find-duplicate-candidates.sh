@@ -21,6 +21,7 @@
 #   SUMMARY pages_checked candidate_count
 
 WIKI="${1:?Usage: $0 /path/to/vault/wiki}"
+export LC_ALL=C
 
 # page_type <file> — print the value of the frontmatter `type:` field, or
 # nothing if the file has no frontmatter or no `type:` field.

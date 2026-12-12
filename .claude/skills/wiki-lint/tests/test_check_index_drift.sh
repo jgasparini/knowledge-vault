@@ -118,3 +118,62 @@ assert_line_present "SUMMARY 2 1" "$output" \
   "check-index-drift: summary counts both NOT_INDEXED findings and the BROKEN_ENTRY (vault path contains a space, outputs/ excluded) (R3)"
 
 rm -rf "$base"
+
+base=$(mktemp -d)
+wiki="$base/audit vault/wiki"
+mkdir -p "$wiki/outputs"
+cat > "$wiki/outputs/thinking.md" <<'EOF'
+---
+type: thinking-log
+---
+# Thinking notes
+EOF
+output=$(bash "$SCRIPT" "$wiki")
+assert_line_absent "thinking.md" "$output" \
+  "check-index-drift: a type: thinking-log page is excluded from index drift"
+rm -rf "$base"
+
+base=$(mktemp -d)
+wiki="$base/audit vault/wiki"
+mkdir -p "$wiki/projects/demo" "$wiki/projects/other" "$wiki/resources/concepts"
+
+cat > "$wiki/INDEX.md" <<'EOF'
+# Index
+- [[projects/demo/_overview]]
+EOF
+
+cat > "$wiki/projects/demo/INDEX.md" <<'EOF'
+# Demo index
+- [[projects/demo/_overview]]
+EOF
+
+cat > "$wiki/projects/demo/_overview.md" <<'EOF'
+---
+type: project
+---
+# Demo
+EOF
+
+cat > "$wiki/projects/other/_overview.md" <<'EOF'
+---
+type: project
+---
+# Other
+EOF
+
+cat > "$wiki/resources/concepts/unrelated.md" <<'EOF'
+---
+type: concept
+---
+# Unrelated
+EOF
+
+output=$(bash "$SCRIPT" "$wiki" "projects/demo")
+assert_line_absent "projects/other/_overview.md" "$output" \
+  "check-index-drift: project scope omits unindexed pages outside the project"
+assert_line_absent "resources/concepts/unrelated.md" "$output" \
+  "check-index-drift: project scope omits unindexed resources not named in the project index"
+assert_line_absent "BROKEN_ENTRY [[projects/demo/_overview]]" "$output" \
+  "check-index-drift: a path link to one of two overview pages is not broken"
+
+rm -rf "$base"

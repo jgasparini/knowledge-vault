@@ -2,11 +2,13 @@
 type: source
 status: processed
 created: {{date}}
+updated: {{date}}
 tags: []
-source-type: article|paper|report|book-chapter|meeting|email|letter|video
+source-type: article|paper|report|book-chapter|meeting|email|letter|video|dataset
 reliability: primary|practitioner|secondary|speculative
 origin: 
 project: 
+area: 
 ---
 
 ## Summary
